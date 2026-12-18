@@ -337,38 +337,47 @@ function requireSuperAdmin(req, res, next) {
 
 // PUT /api/shops/:id/profile
 router.put('/shops/:id/profile', authRequired, requireSuperAdmin, async (req, res) => {
-  const { id } = req.params;
-  const shopName = String(req.body?.shop_name || '').trim();
-  const gstin = String(req.body?.gstin || '').trim().toUpperCase();
-  const phone = String(req.body?.phone || '').trim();
-  const address = String(req.body?.address || '').trim();
-
-  if (!shopName) {
-    return res.status(400).json({ error: 'shop_name is required' });
-  }
-
   try {
-    const result = await pool.query(
-      `UPDATE shops
-       SET shop_name = $1,
-           gstin = $2,
-           phone = $3,
-           address = $4,
-           updated_at = NOW()
-       WHERE id = $5
-       RETURNING id, shop_code, shop_name, gstin, phone, address, updated_at`,
-      [shopName, gstin, phone, address, id]
+    const { id } = req.params;
+    const b = req.body || {};
+    const gstVal = (b.gstin ?? b.gst_number ?? '').toString().trim() || null;
+
+    const colRes = await pool.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'shops'"
     );
-    if (!result.rows[0]) {
-      return res.status(404).json({ error: 'Shop not found' });
+    const cols = new Set(colRes.rows.map((r) => r.column_name));
+
+    const sets = [];
+    const params = [];
+    const addSet = (col, val) => {
+      if (!cols.has(col) || val === undefined) return;
+      params.push(val);
+      sets.push(col + ' = $' + params.length);
+    };
+
+    if (b.shop_name !== undefined) addSet('shop_name', String(b.shop_name).trim());
+    if (b.tagline !== undefined) addSet('tagline', b.tagline ? String(b.tagline).trim() : null);
+    if (b.gstin !== undefined || b.gst_number !== undefined) {
+      addSet('gstin', gstVal);
+      addSet('gst_number', gstVal);
     }
-    return res.json({ shop: result.rows[0] });
+    if (b.phone !== undefined) addSet('phone', b.phone ? String(b.phone).trim() : null);
+    if (b.address !== undefined) addSet('address', b.address ? String(b.address).trim() : null);
+    if (b.invoice_prefix !== undefined) addSet('invoice_prefix', b.invoice_prefix ? String(b.invoice_prefix).trim() : null);
+    if (b.default_print_format !== undefined) addSet('default_print_format', String(b.default_print_format || 'A4').trim());
+    if (cols.has('updated_at')) sets.push('updated_at = now()');
+
+    if (!sets.length) return res.status(400).json({ error: 'No updatable profile fields provided' });
+
+    params.push(id);
+    const sql = 'UPDATE public.shops SET ' + sets.join(', ') + ' WHERE id = $' + params.length + ' RETURNING *';
+    const { rows } = await pool.query(sql, params);
+    if (!rows.length) return res.status(404).json({ error: 'Shop not found' });
+    return res.json({ shop: rows[0] });
   } catch (err) {
-    return res.status(500).json({ error: err.message });
+    return res.status(400).json({ error: err.message || 'Failed to update shop profile' });
   }
 });
-
-// PUT /api/admin/users/:id/credentials
 router.put('/admin/users/:id/credentials', authRequired, requireSuperAdmin, async (req, res) => {
   const { id } = req.params;
   const username = String(req.body?.username || '').trim();

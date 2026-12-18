@@ -359,7 +359,15 @@ function renderPaperExtras(fmt) {
 window.openBill = async (id) => {
   const data = await api('/orders/' + id);
   activeBill = data;
-  const o = data.order || {};
+  const rawOrder = data.order || {};
+  const liveShop = (Array.isArray(shops) ? shops.find((s) => String(s.id) === String(rawOrder.shop_id)) : null) || {};
+  const o = Object.assign({}, rawOrder, {
+    shop_name: liveShop.shop_name || rawOrder.shop_name || '',
+    shop_gst: liveShop.gstin || liveShop.gst_number || rawOrder.shop_gst || rawOrder.gstin || '-',
+    shop_phone: liveShop.phone || rawOrder.shop_phone || '',
+    shop_address: liveShop.address || rawOrder.shop_address || '',
+    tagline: liveShop.tagline || rawOrder.tagline || ''
+  });
   const fmt = o.print_format || 'A4';
   const paper = $('billPaper');
   if (!paper) return;
@@ -503,7 +511,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 (function wireSaveBrandingAllShops() {
   const btn = document.getElementById('saveShopCfgBtn');
-  if (!btn || btn.dataset.wiredAllShops) return;
+  if (!btn) return;
   btn.dataset.wiredAllShops = '1';
   btn.onclick = async () => {
     const g = (id) => {
@@ -516,21 +524,29 @@ document.addEventListener('DOMContentLoaded', () => {
     const targets = applyAll ? allShops.map((s) => s.id) : (sid ? [sid] : []);
     if (!targets.length) return alert('No active shop selected.');
 
-    const payload = {
+    const gstVal = g('cfgGst');
+    const fullPayload = {
       shop_name: g('cfgName'),
       tagline: g('cfgTagline'),
-      gstin: g('cfgGst'),
-      gst_number: g('cfgGst'),
+      gstin: gstVal,
+      gst_number: gstVal,
       phone: g('cfgPhone'),
       address: g('cfgAddr'),
       invoice_prefix: g('cfgPrefix'),
       default_print_format: g('cfgFormat') || 'A4'
     };
 
+    if (applyAll && targets.length > 1) {
+      const ok = confirm(
+        'Apply "' + (fullPayload.shop_name || 'this branding') + '" (Name, GSTIN, Phone, Address, Print Format) to ALL ' + targets.length + ' shops?'
+      );
+      if (!ok) return;
+    }
+
     for (const targetId of targets) {
       const savePayload = applyAll
-        ? { default_print_format: payload.default_print_format, tagline: payload.tagline || undefined }
-        : payload;
+        ? fullPayload
+        : Object.assign({}, fullPayload);
       let res = await api('/shops/' + targetId + '/profile', {
         method: 'PUT',
         body: JSON.stringify(savePayload)
@@ -545,6 +561,577 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (typeof initApp === 'function') await initApp();
-    alert(applyAll ? 'Default print format applied across all shops.' : 'Shop branding saved.');
+    alert(applyAll ? 'Branding & print format saved across all ' + targets.length + ' shops.' : 'Shop branding saved.');
   };
+})();;
+
+(function fix90mmAndInvoiceBranding() {
+  const origOpenBill = window.openBill;
+  if (typeof origOpenBill !== 'function' || origOpenBill._u3sWrapped) return;
+
+  window.openBill = async function wrappedOpenBill(id) {
+    // Refresh shops list so branding edits from Superadmin Settings are never stale
+    try {
+      const sRes = await api('/shops');
+      const latest = Array.isArray(sRes) ? sRes : (Array.isArray(sRes && sRes.shops) ? sRes.shops : null);
+      if (latest && latest.length) shops = latest;
+    } catch (_) {}
+
+    await origOpenBill(id);
+
+    const paper = document.getElementById('billPaper');
+    const fmtEl = document.getElementById('modalFormat');
+    if (!paper || !activeBill || !activeBill.order) return;
+
+    const o = activeBill.order;
+    const shop = (Array.isArray(shops) ? shops.find((s) => String(s.id) === String(o.shop_id)) : null) || {};
+    const shopName = shop.shop_name || o.shop_name || '';
+    const gst = shop.gstin || shop.gst_number || o.shop_gst || o.gstin || '-';
+    const phone = shop.phone || o.shop_phone || '';
+    const addr = shop.address || o.shop_address || '';
+    const fmt = (fmtEl && fmtEl.value) || o.print_format || 'A4';
+
+    // Sync header block cleanly
+    const header = paper.firstElementChild;
+    if (header) {
+      const left = header.firstElementChild;
+      if (left) {
+        left.innerHTML =
+          '<b>' + shopName + '</b><br/>' +
+          'GSTIN: ' + gst + (phone ? ' | ' + phone : '') +
+          (addr ? '<br/>' + addr : '');
+      }
+    }
+
+    // Sync signatory block if present
+    const signTitle = paper.querySelector('.bill-sign-box b');
+    if (signTitle && shopName) signTitle.textContent = 'For ' + shopName;
+
+    // Rebuild 90MM summary with explicit token boundaries (no jammed Disc/Paid/Grand Total)
+    paper.querySelectorAll('.bill-90mm-summary').forEach((el) => el.remove());
+    paper.querySelectorAll('[data-hidden-by-90mm="1"]').forEach((el) => {
+      el.style.display = '';
+      el.removeAttribute('data-hidden-by-90mm');
+    });
+
+    if (fmt === '90MM') {
+      const rows = [
+        ['CGST', 'Rs ' + Number(o.cgst_amount || 0).toFixed(2), false],
+        ['SGST', 'Rs ' + Number(o.sgst_amount || 0).toFixed(2), false],
+        ['Discount', 'Rs ' + Number(o.discount_amount || 0).toFixed(2), false],
+        ['Exchange', 'Rs ' + Number(o.old_exchange_amount || 0).toFixed(2), false],
+        ['Grand Total', 'Rs ' + Number(o.grand_total || 0).toFixed(2), true],
+        ['Paid', 'Rs ' + Number(o.paid_amount || 0).toFixed(2), false],
+        ['Due', 'Rs ' + Number(o.due_amount || 0).toFixed(2), false]
+      ];
+      const summaryDiv = Array.from(paper.querySelectorAll('div')).find((d) =>
+        d !== paper && !d.querySelector('table') && /CGST|Grand Total/i.test(d.textContent || '')
+      );
+      if (summaryDiv) {
+        summaryDiv.setAttribute('data-hidden-by-90mm', '1');
+        summaryDiv.style.display = 'none';
+      }
+      const box = document.createElement('div');
+      box.className = 'bill-90mm-summary';
+      box.innerHTML = rows.map(([k, v, isGrand]) =>
+        '<div class="bill-90mm-row' + (isGrand ? ' grand' : '') + '"><span>' + k + '</span><b>' + v + '</b></div>'
+      ).join('');
+      paper.appendChild(box);
+    }
+  };
+  window.openBill._u3sWrapped = true;
+})();
+
+(function fixGenerateBillFlow() {
+  const addBtn = document.getElementById('addItemBtn');
+  const saveBtn = document.getElementById('saveOrderBtn');
+  if (!saveBtn || saveBtn.dataset.wiredOrderFix) return;
+  saveBtn.dataset.wiredOrderFix = '1';
+
+  const g = (id) => document.getElementById(id);
+
+  function renderPreview() {
+    const host = g('billItemsPreview');
+    if (!host) return;
+    if (!Array.isArray(billItems) || !billItems.length) {
+      host.innerHTML = '<div style="color:var(--muted);font-size:12px;">No line items added yet. Select an item and click + Add Item.</div>';
+      return;
+    }
+    host.innerHTML = billItems.map((i, idx) =>
+      '<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed var(--border,#334155);">' +
+        '<span>' + (idx + 1) + '. ' + i.item_name + ' x ' + i.qty + ' @ Rs ' + Number(i.unit_price || 0).toFixed(2) + '</span>' +
+        '<button type="button" class="btn secondary" data-rm-idx="' + idx + '" style="padding:2px 8px;font-size:11px;">Remove</button>' +
+      '</div>'
+    ).join('');
+    host.querySelectorAll('[data-rm-idx]').forEach((b) => {
+      b.onclick = () => {
+        billItems.splice(Number(b.dataset.rmIdx), 1);
+        renderPreview();
+      };
+    });
+  }
+
+  if (addBtn && !addBtn.dataset.wiredAddFix) {
+    addBtn.dataset.wiredAddFix = '1';
+    addBtn.onclick = () => {
+      const pick = g('pickProduct');
+      const prod = Array.isArray(products) ? products.find((p) => String(p.id) === String(pick && pick.value)) : null;
+      const qty = Math.max(1, Number((g('itemQty') && g('itemQty').value) || 1));
+      const wt = Number((g('itemWt') && g('itemWt').value) || 0) || null;
+      const making = Number((g('itemMaking') && g('itemMaking').value) || 0);
+      billItems.push({
+        product_id: prod ? prod.id : null,
+        item_name: prod ? prod.name : 'Custom Item',
+        hsn_code: (prod && prod.hsn_code) || '9999',
+        qty,
+        net_weight_g: wt,
+        making_charge: making,
+        unit_price: prod ? Number(prod.sale_price || 0) : 0,
+        gst_percent: prod ? Number(prod.gst_percent || 0) : 0
+      });
+      renderPreview();
+    };
+  }
+
+  saveBtn.onclick = async () => {
+    try {
+      if (!Array.isArray(billItems) || !billItems.length) {
+        return alert('Click "+ Add Item" first so at least one line item is in the bill.');
+      }
+      const shopId = typeof getShopId === 'function' ? getShopId() : null;
+      const customerId = g('billCustomer') && g('billCustomer').value;
+      if (!shopId) return alert('No active shop selected.');
+      if (!customerId) return alert('Select a customer first.');
+
+      const payload = {
+        shop_id: shopId,
+        customer_id: customerId,
+        order_status: (g('billStatus') && g('billStatus').value) || 'DELIVERED',
+        payment_mode: (g('billPayMode') && g('billPayMode').value) || 'CASH',
+        print_format: (g('billFormat') && g('billFormat').value) || 'A4',
+        discount_amount: Number((g('billDisc') && g('billDisc').value) || 0),
+        old_exchange_amount: Number((g('billExch') && g('billExch').value) || 0),
+        paid_amount: Number((g('billPaid') && g('billPaid').value) || 0),
+        delivery_date: (g('billDeliveryDate') && g('billDeliveryDate').value) || null,
+        items: billItems
+      };
+
+      const prevText = saveBtn.textContent;
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Generating...';
+
+      const ord = await api('/orders', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+
+      saveBtn.disabled = false;
+      saveBtn.textContent = prevText;
+
+      if (!ord || ord.error) {
+        return alert('Generate Bill failed: ' + ((ord && ord.error) || 'Unknown server error'));
+      }
+
+      const newId = ord.id || (ord.order && ord.order.id) || (ord.data && ord.data.id);
+      billItems = [];
+      renderPreview();
+      if (typeof loadAll === 'function') await loadAll();
+      if (newId && typeof window.openBill === 'function') {
+        await window.openBill(newId);
+      } else {
+        alert('Bill created, check All Invoices table.');
+      }
+    } catch (err) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = 'Generate Bill';
+      alert('Generate Bill error: ' + (err && err.message ? err.message : err));
+    }
+  };
+})();
+
+(function wireRemainingAuditButtons() {
+  const g = (id) => document.getElementById(id);
+  const v = (id, fb = '') => {
+    const el = g(id);
+    return el ? String(el.value || '').trim() : fb;
+  };
+  const bind = (id, fn) => {
+    const el = g(id);
+    if (!el || el.dataset.auditPackBound) return;
+    el.dataset.auditPackBound = '1';
+    el.addEventListener('click', async (e) => {
+      try {
+        await fn(e, el);
+      } catch (err) {
+        alert((err && err.message) || 'Action failed');
+      }
+    });
+  };
+
+  // Auth & Nav fallbacks (for buttons without IDs)
+  const signInBtn = Array.from(document.querySelectorAll('#loginView button')).find((b) => /sign in/i.test(b.textContent || ''));
+  if (signInBtn && !signInBtn.dataset.auditPackBound) {
+    signInBtn.dataset.auditPackBound = '1';
+    signInBtn.addEventListener('click', () => {
+      const form = g('loginForm');
+      if (form && typeof form.requestSubmit === 'function') form.requestSubmit();
+    });
+  }
+
+  const navTabMap = [
+    ['Dashboard', 'dashboard'],
+    ['Billing & Orders', 'billing'],
+    ['Inventory & Rates', 'inventory'],
+    ['Suppliers & PO', 'suppliers'],
+    ['Accounts & Credit', 'accounts'],
+    ['Repairs', 'repairs'],
+    ['Claims & Exchange', 'claims'],
+    ['Cash Drawer (Z-Report)', 'drawer'],
+    ['Vendor Accounts & Refunds', 'vendors']
+  ];
+  document.querySelectorAll('.nav-btn').forEach((btn) => {
+    if (btn.dataset.auditNavBound) return;
+    btn.dataset.auditNavBound = '1';
+    const txt = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+    const hit = navTabMap.find(([label]) => txt.toLowerCase().includes(label.toLowerCase()));
+    if (hit && !btn.dataset.tab) btn.dataset.tab = hit[1];
+  });
+
+  // Print Bill inline/modal button fallback
+  const printInline = Array.from(document.querySelectorAll('#billModal button')).find((b) => /print bill/i.test(b.textContent || ''));
+  if (printInline && !printInline.dataset.auditPackBound) {
+    printInline.dataset.auditPackBound = '1';
+    printInline.addEventListener('click', () => window.print());
+  }
+
+  // Core CRUD & upload buttons
+  bind('addCustBtn', async () => {
+    const r = await api('/customers', {
+      method: 'POST',
+      body: JSON.stringify({
+        shop_id: getShopId(),
+        full_name: v('custName'),
+        phone: v('custPhone'),
+        email: v('custEmail'),
+        gst_number: v('custGst'),
+        address: v('custAddr'),
+        opening_balance: Number(v('custOpening', '0'))
+      })
+    });
+    if (r && r.error) return alert(r.error);
+    await loadAll();
+    alert('Customer saved.');
+  });
+
+  bind('saveRxBtn', async () => {
+    const r = await api('/prescriptions', {
+      method: 'POST',
+      body: JSON.stringify({
+        shop_id: getShopId(),
+        customer_id: v('rxCustomer'),
+        doctor_name: v('rxDoctor'),
+        re_sph: v('reSph'), re_cyl: v('reCyl'), re_axis: v('reAxis'), re_add: v('reAdd'),
+        le_sph: v('leSph'), le_cyl: v('leCyl'), le_axis: v('leAxis'), le_add: v('leAdd'),
+        pd: v('rxPd'), lens_type: v('rxLens')
+      })
+    });
+    if (r && r.error) return alert(r.error);
+    alert('Prescription saved.');
+  });
+
+  bind('addProdBtn', async () => {
+    const r = await api('/products', {
+      method: 'POST',
+      body: JSON.stringify({
+        shop_id: getShopId(),
+        sku_barcode: v('prodSku'),
+        name: v('prodName'),
+        category: v('prodCat'),
+        hsn_code: v('prodHsn'),
+        gst_percent: Number(v('prodGst', '0')),
+        purchase_price: Number(v('prodCost', '0')),
+        sale_price: Number(v('prodSale', '0')),
+        stock_qty: Number(v('prodStock', '0'))
+      })
+    });
+    if (r && r.error) return alert(r.error);
+    await loadAll();
+    alert('Product saved.');
+  });
+
+  bind('saveRateBtn', async () => {
+    const r = await api('/metal-rates', {
+      method: 'POST',
+      body: JSON.stringify({
+        shop_id: getShopId(),
+        metal_type: v('rateType'),
+        rate_per_gram: Number(v('rateVal', '0'))
+      })
+    });
+    if (r && r.error) return alert(r.error);
+    await loadAll();
+    alert('Metal rate updated.');
+  });
+
+  bind('addSuppBtn', async () => {
+    const r = await api('/suppliers', {
+      method: 'POST',
+      body: JSON.stringify({
+        shop_id: getShopId(),
+        supplier_name: v('suppName'),
+        phone: v('suppPhone'),
+        gst_number: v('suppGst'),
+        address: v('suppAddr')
+      })
+    });
+    if (r && r.error) return alert(r.error);
+    await loadAll();
+    alert('Supplier saved.');
+  });
+
+  bind('savePoBtn', async () => {
+    const r = await api('/purchases', {
+      method: 'POST',
+      body: JSON.stringify({
+        shop_id: getShopId(),
+        supplier_id: v('poSupplier'),
+        subtotal: Number(v('poSub', '0')),
+        gst_amount: Number(v('poGst', '0')),
+        paid_amount: Number(v('poPaid', '0'))
+      })
+    });
+    if (r && r.error) return alert(r.error);
+    await loadAll();
+    alert('Purchase order recorded.');
+  });
+
+  bind('saveLedgerBtn', async () => {
+    const r = await api('/ledger/payment', {
+      method: 'POST',
+      body: JSON.stringify({
+        shop_id: getShopId(),
+        party_type: v('ledPartyType'),
+        party_id: v('ledPartyId'),
+        amount: Number(v('ledAmount', '0')),
+        payment_mode: v('ledMode')
+      })
+    });
+    if (r && r.error) return alert(r.error);
+    await loadAll();
+    alert('Payment recorded.');
+  });
+
+  bind('uploadLogoBtn', async () => {
+    const f = g('cfgLogoFile') && g('cfgLogoFile').files && g('cfgLogoFile').files[0];
+    if (!f) return alert('Choose a logo file first.');
+    const fd = new FormData();
+    fd.append('logo', f);
+    const r = await api('/shops/' + getShopId() + '/logo', { method: 'POST', body: fd });
+    if (r && r.error) return alert(r.error);
+    await initApp();
+    alert('Logo uploaded.');
+  });
+
+  // Repairs, Claims & Cash Drawer
+  bind('saveRepairBtn', async () => {
+    const r = await api('/claims/repairs', {
+      method: 'POST',
+      body: JSON.stringify({
+        shop_id: getShopId(),
+        customer_id: v('repCustomer') || null,
+        item_category: v('repCat', 'FRAME'),
+        item_description: v('repDesc', 'Repair job'),
+        damage_notes: v('repDamage'),
+        gross_weight_g: Number(v('repWt', '0')) || null,
+        estimated_cost: Number(v('repEst', '0')),
+        advance_paid: Number(v('repAdv', '0')),
+        assigned_to: v('repTech'),
+        promised_date: v('repDate') || null
+      })
+    });
+    if (r && r.error) return alert(r.error);
+    if (typeof loadAll === 'function') await loadAll();
+    alert('Repair ticket created.');
+  });
+
+  bind('saveClaimBtn', async () => {
+    const r = await api('/claims/claims', {
+      method: 'POST',
+      body: JSON.stringify({
+        shop_id: getShopId(),
+        customer_id: v('clmCustomer') || null,
+        claim_type: v('clmType', 'EXCHANGE'),
+        reason: v('clmReason', 'Claim'),
+        warranty_months: Number(v('clmExpiry', '0')),
+        exchange_weight_g: Number(v('clmWt', '0')),
+        exchange_rate_per_g: Number(v('clmRate', '0')),
+        replacement_product_id: v('clmReplaceProd') || null
+      })
+    });
+    if (r && r.error) return alert(r.error);
+    if (typeof loadAll === 'function') await loadAll();
+    alert('Claim logged.');
+  });
+
+  bind('openShiftBtn', async () => {
+    const r = await api('/shifts/open', {
+      method: 'POST',
+      body: JSON.stringify({ shop_id: getShopId(), opening_cash: Number(v('openCashAmt', '0')) })
+    });
+    if (r && r.error) return alert(r.error);
+    if (g('shiftSummary')) g('shiftSummary').textContent = 'Shift active: ' + (r.shift_no || 'OPEN');
+  });
+
+  bind('addExpBtn', async () => {
+    const amt = Number(v('expAmt', '0') || v('expAmtMain', '0'));
+    if (!amt) return alert('Enter expense amount.');
+    const r = await api('/shifts/expense', {
+      method: 'POST',
+      body: JSON.stringify({
+        shop_id: getShopId(),
+        category: v('expCat', 'General'),
+        amount: amt,
+        notes: v('expNotes') || v('expPayee'),
+        payment_mode: 'CASH'
+      })
+    });
+    if (r && r.error) return alert(r.error);
+    if (typeof loadAll === 'function') await loadAll();
+    alert('Expense added.');
+  });
+
+  bind('closeShiftBtn', async () => {
+    const r = await api('/shifts/close', {
+      method: 'POST',
+      body: JSON.stringify({ shop_id: getShopId(), closing_cash: Number(v('closeCashAmt', '0')) })
+    });
+    if (r && r.error) return alert(r.error);
+    window.print();
+  });
+
+  // Exports, Accounting Journals & Vendor Ledger
+  const downloadExport = async (path, fallbackName) => {
+    const headers = token ? { Authorization: 'Bearer ' + token } : {};
+    const res = await fetch('/api' + path, { headers });
+    if (!res.ok) return alert('Export failed (HTTP ' + res.status + ')');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fallbackName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  bind('exportCsvBtn', () => downloadExport('/exports/orders.csv?shop_id=' + encodeURIComponent(getShopId() || ''), 'orders.csv'));
+  bind('exportTallyBtn', () => downloadExport('/exports/tally.xml?shop_id=' + encodeURIComponent(getShopId() || ''), 'tally-voucher.xml'));
+  bind('exportGstr1Btn', () => downloadExport('/exports/gstr1-hsn.csv?shop_id=' + encodeURIComponent(getShopId() || ''), 'gstr1-hsn.csv'));
+  bind('printLedgerBtn', () => window.print());
+  bind('printVendorLedgerBtn', () => window.print());
+
+  bind('saveExpMainBtn', async () => {
+    const r = await api('/accounting/expenses', {
+      method: 'POST',
+      body: JSON.stringify({
+        shop_id: getShopId(),
+        category: v('expCatMain', 'General'),
+        payee_name: v('expPayee'),
+        amount: Number(v('expAmtMain', '0')),
+        gst_amount: Number(v('expGstMain', '0')),
+        payment_mode: v('expModeMain', 'CASH'),
+        notes: v('expNotesMain')
+      })
+    });
+    if (r && r.error) return alert(r.error);
+    if (typeof loadAll === 'function') await loadAll();
+    alert('Expense posted.');
+  });
+
+  bind('saveJvBtn', async () => {
+    const r = await api('/accounting/journal', {
+      method: 'POST',
+      body: JSON.stringify({
+        shop_id: getShopId(),
+        narration: v('jvNarration'),
+        debit_account: v('jvDebit'),
+        credit_account: v('jvCredit'),
+        amount: Number(v('jvAmount', '0'))
+      })
+    });
+    if (r && r.error) return alert(r.error);
+    if (typeof loadAll === 'function') await loadAll();
+    alert('Journal posted.');
+  });
+
+  bind('saveVendorEntryBtn', async () => {
+    const r = await api('/vendors/entries', {
+      method: 'POST',
+      body: JSON.stringify({
+        shop_id: getShopId(),
+        supplier_id: v('vendorSelect'),
+        entry_type: v('vendorEntryType', 'PAYMENT'),
+        amount: Number(v('vendorAmount', '0')),
+        notes: v('vendorNotes')
+      })
+    });
+    if (r && r.error) return alert(r.error);
+    if (typeof loadAll === 'function') await loadAll();
+    alert('Vendor entry posted.');
+  });
+
+  // Scanner, WhatsApp, Email & Drawers
+  const openScan = (targetId) => {
+    if (typeof openScanner === 'function') return openScanner(targetId);
+    const m = g('scanModal');
+    if (m) m.classList.add('open');
+    else alert('Camera barcode scan requires HTTPS (localhost or Cloudflare Tunnel).');
+  };
+  bind('scanBillBtn', () => openScan('scanBillBtn'));
+  bind('scanSkuBtn', () => openScan('scanSkuBtn'));
+  bind('closeScanBtn', () => {
+    if (typeof stopScanner === 'function') stopScanner();
+    if (g('scanModal')) g('scanModal').classList.remove('open');
+  });
+
+  bind('shareWaBtn', async () => {
+    if (!activeBill || !activeBill.order) return alert('Open an invoice first.');
+    const o = activeBill.order;
+    const msg = 'Invoice ' + o.invoice_no + ' from ' + o.shop_name + '. Total: Rs ' + o.grand_total + ', Due: Rs ' + o.due_amount;
+    if (typeof openWaPicker === 'function') return openWaPicker({ orderId: o.id, defaultPhone: o.customer_phone, message: msg });
+    const phone = String(o.customer_phone || '').replace(/\D/g, '');
+    window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(msg), '_blank');
+  });
+
+  bind('shareEmailBtn', async () => {
+    if (!activeBill || !activeBill.order) return alert('Open an invoice first.');
+    const o = activeBill.order;
+    await api('/orders/' + o.id + '/dispatch', {
+      method: 'POST',
+      body: JSON.stringify({ channel: 'EMAIL', recipient: o.customer_email || '' })
+    }).catch(() => {});
+    window.location.href = 'mailto:' + (o.customer_email || '') +
+      '?subject=' + encodeURIComponent('Invoice ' + o.invoice_no) +
+      '&body=' + encodeURIComponent('Total: Rs ' + o.grand_total + ' Due: Rs ' + o.due_amount);
+  });
+
+  bind('waCancelBtn', () => g('waModal') && g('waModal').classList.remove('open'));
+  bind('waOpenWebBtn', () => {
+    const phone = v('waPhone').replace(/\D/g, '');
+    const msg = v('waMessage');
+    window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(msg), '_blank');
+  });
+  bind('waSendApiBtn', async () => {
+    if (!activeBill || !activeBill.order) return alert('Open an invoice first.');
+    const r = await api('/orders/' + activeBill.order.id + '/dispatch', {
+      method: 'POST',
+      body: JSON.stringify({ channel: 'WHATSAPP', recipient: v('waPhone'), message: v('waMessage') })
+    });
+    if (r && r.error) return alert(r.error);
+    if (g('waModal')) g('waModal').classList.remove('open');
+    alert('WhatsApp dispatch queued.');
+  });
+
+  bind('closeDrawerBtn', () => {
+    if (g('detailDrawerBackdrop')) g('detailDrawerBackdrop').classList.remove('open');
+  });
 })();
