@@ -63,16 +63,35 @@ router.get('/users', authRequired, requireRole('SUPERADMIN'), async (req, res) =
   res.json(q.rows);
 });
 
-router.post('/users', authRequired, requireRole('SUPERADMIN'), async (req, res) => {
-  const { username, full_name, password, role, shop_id } = req.body;
-  const hash = await bcrypt.hash(password, 10);
-  const q = await pool.query(
-    'INSERT INTO users (username, full_name, password_hash, role, shop_id) VALUES ($1,$2,$3,$4,$5) RETURNING id, username, full_name, role, shop_id',
-    [username, full_name, hash, role, shop_id || null]
-  );
-  res.json(q.rows[0]);
-});
+router.post('/users', authRequired, requireSuperAdmin, async (req, res) => {
+  try {
+    const { username, full_name, password, role, shop_id } = req.body || {};
+    if (!username || !password) {
+      return res.status(400).json({ error: 'username and password are required' });
+    }
+    const cleanUser = String(username).trim().toLowerCase();
+    const cleanRole = String(role || 'CLIENT_OWNER').trim().toUpperCase();
+    const cleanName = String(full_name || username).trim();
 
+    let resolvedShopId = shop_id || (req.user && req.user.shop_id) || null;
+    if (!resolvedShopId && cleanRole !== 'SUPERADMIN') {
+      const s = await pool.query('SELECT id FROM shops ORDER BY created_at ASC LIMIT 1');
+      resolvedShopId = s.rows[0] ? s.rows[0].id : null;
+    }
+
+    const bcryptMod = require('bcryptjs');
+    const passwordHash = await bcryptMod.hash(String(password), 10);
+
+    const { rows } = await pool.query(
+      'INSERT INTO users (shop_id, username, full_name, password_hash, role, is_active) VALUES ($1, $2, $3, $4, $5, true) RETURNING id, shop_id, username, full_name, role, is_active',
+      [resolvedShopId, cleanUser, cleanName, passwordHash, cleanRole]
+    );
+    return res.status(201).json({ user: rows[0] });
+  } catch (err) {
+    const status = err && err.code === '23505' ? 409 : 400;
+    return res.status(status).json({ error: err.message || 'Failed to create user' });
+  }
+});
 router.get('/metal-rates', authRequired, async (req, res) => {
   const q = await pool.query('SELECT * FROM metal_rates ORDER BY created_at DESC LIMIT 20');
   res.json(q.rows);

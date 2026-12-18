@@ -433,3 +433,118 @@ document.addEventListener('DOMContentLoaded', () => {
     document.body.classList.add('erp-logged-out');
   }
 });
+
+(function wireCreateUserFix() {
+  const btn = document.getElementById('createUserBtn');
+  if (!btn || btn.dataset.wiredCreateFix) return;
+  btn.dataset.wiredCreateFix = '1';
+  btn.onclick = async () => {
+    const uEl = document.getElementById('newUser');
+    const nEl = document.getElementById('newUserName');
+    const pEl = document.getElementById('newUserPass');
+    const rEl = document.getElementById('newUserRole');
+    const username = (uEl && uEl.value || '').trim();
+    const full_name = (nEl && nEl.value || username).trim();
+    const password = (pEl && pEl.value) || '';
+    const role = (rEl && rEl.value) || 'CLIENT_OWNER';
+    if (!username || !password) return alert('Enter username and password.');
+    const shopId = typeof getShopId === 'function' ? getShopId() : null;
+    const res = await api('/users', {
+      method: 'POST',
+      body: JSON.stringify({ username, full_name, password, role, shop_id: shopId })
+    });
+    if (res && res.error) return alert(res.error);
+    if (uEl) uEl.value = '';
+    if (nEl) nEl.value = '';
+    if (pEl) pEl.value = '';
+    if (typeof loadSuperadminUsers === 'function') await loadSuperadminUsers();
+    alert('User created: ' + ((res && res.user && res.user.username) || username));
+  };
+})();
+
+(function wireSaveBrandingFix() {
+  const btn = document.getElementById('saveShopCfgBtn');
+  if (!btn || btn.dataset.wiredBrandingFix) return;
+  btn.dataset.wiredBrandingFix = '1';
+  btn.onclick = async () => {
+    const sid = typeof getShopId === 'function' ? getShopId() : null;
+    if (!sid) return alert('No active shop selected.');
+    const g = (id) => {
+      const el = document.getElementById(id);
+      return el ? String(el.value || '').trim() : '';
+    };
+    const payload = {
+      shop_name: g('cfgName'),
+      tagline: g('cfgTagline'),
+      gstin: g('cfgGst'),
+      gst_number: g('cfgGst'),
+      phone: g('cfgPhone'),
+      address: g('cfgAddr'),
+      invoice_prefix: g('cfgPrefix'),
+      default_print_format: g('cfgFormat') || 'A4'
+    };
+    let res = await api('/shops/' + sid + '/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    }).catch((e) => ({ error: e.message }));
+
+    if (res && res.error && /404|not found/i.test(String(res.error))) {
+      res = await api('/shops/' + sid, {
+        method: 'PUT',
+        body: JSON.stringify(payload)
+      }).catch((e) => ({ error: e.message }));
+    }
+
+    if (res && res.error) return alert('Save failed: ' + res.error);
+    if (typeof initApp === 'function') await initApp();
+    alert('Shop branding saved.');
+  };
+})();
+
+(function wireSaveBrandingAllShops() {
+  const btn = document.getElementById('saveShopCfgBtn');
+  if (!btn || btn.dataset.wiredAllShops) return;
+  btn.dataset.wiredAllShops = '1';
+  btn.onclick = async () => {
+    const g = (id) => {
+      const el = document.getElementById(id);
+      return el ? String(el.value || '').trim() : '';
+    };
+    const applyAll = Boolean(document.getElementById('cfgApplyAllShops')?.checked);
+    const sid = typeof getShopId === 'function' ? getShopId() : null;
+    const allShops = Array.isArray(shops) ? shops : [];
+    const targets = applyAll ? allShops.map((s) => s.id) : (sid ? [sid] : []);
+    if (!targets.length) return alert('No active shop selected.');
+
+    const payload = {
+      shop_name: g('cfgName'),
+      tagline: g('cfgTagline'),
+      gstin: g('cfgGst'),
+      gst_number: g('cfgGst'),
+      phone: g('cfgPhone'),
+      address: g('cfgAddr'),
+      invoice_prefix: g('cfgPrefix'),
+      default_print_format: g('cfgFormat') || 'A4'
+    };
+
+    for (const targetId of targets) {
+      const savePayload = applyAll
+        ? { default_print_format: payload.default_print_format, tagline: payload.tagline || undefined }
+        : payload;
+      let res = await api('/shops/' + targetId + '/profile', {
+        method: 'PUT',
+        body: JSON.stringify(savePayload)
+      }).catch((e) => ({ error: e.message }));
+      if (res && res.error && /404|not found/i.test(String(res.error))) {
+        res = await api('/shops/' + targetId, {
+          method: 'PUT',
+          body: JSON.stringify(savePayload)
+        }).catch((e) => ({ error: e.message }));
+      }
+      if (res && res.error) return alert('Save failed for shop ' + targetId + ': ' + res.error);
+    }
+
+    if (typeof initApp === 'function') await initApp();
+    alert(applyAll ? 'Default print format applied across all shops.' : 'Shop branding saved.');
+  };
+})();
