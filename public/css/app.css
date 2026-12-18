@@ -551,3 +551,55 @@ body.erp-logged-out .erp-footer {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+@media print {
+  @page { size: A4 portrait; margin: 10mm; }
+  html, body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    color: #111827 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body > *:not(#billModal) { display: none !important; }
+  #billModal, #billModal.open {
+    position: static !important;
+    display: block !important;
+    background: #fff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+  #billModal .modal-toolbar,
+  #billModal .modal-actions,
+  #billModal button,
+  #billModal select { display: none !important; }
+  #billPaper {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 8mm !important;
+    box-shadow: none !important;
+    border: 1px solid #d1d5db !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+  }
+  #billPaper table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  #billPaper th, #billPaper td { word-wrap: break-word; padding: 6px 8px; }
+  #billPaper th:nth-child(n+3), #billPaper td:nth-child(n+3) { text-align: right; }
+}
+
+#billModal[data-print-fmt="90MM"] #billPaper { width: 90mm; max-width: 90mm; padding: 6mm; }
+#billModal[data-print-fmt="A5"][data-print-orient="portrait"] #billPaper { width: 148mm; max-width: 148mm; min-height: 210mm; }
+#billModal[data-print-fmt="A5"][data-print-orient="landscape"] #billPaper { width: 210mm; max-width: 210mm; min-height: 148mm; }
+#billModal[data-print-fmt="A4"][data-print-orient="portrait"] #billPaper { width: 210mm; max-width: 210mm; }
+#billModal[data-print-fmt="A4"][data-print-orient="landscape"] #billPaper { width: 297mm; max-width: 297mm; }
+
+@media print {
+  #billModal[data-print-fmt="90MM"] #billPaper { width: 84mm !important; max-width: 84mm !important; padding: 4mm !important; }
+  #billModal[data-print-fmt="A5"] #billPaper { width: 100% !important; max-width: 100% !important; padding: 6mm !important; }
+  #billModal[data-print-fmt="A4"] #billPaper { width: 100% !important; max-width: 100% !important; padding: 8mm !important; }
+}

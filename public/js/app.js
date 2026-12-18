@@ -1135,3 +1135,79 @@ document.addEventListener('DOMContentLoaded', () => {
     if (g('detailDrawerBackdrop')) g('detailDrawerBackdrop').classList.remove('open');
   });
 })();
+
+(function fixSingleCopyPrintAndNumber() {
+  let printing = false;
+  window.print = ((orig) => function guardedPrint() {
+    if (printing) return;
+    printing = true;
+    try { return orig.apply(this, arguments); }
+    finally { setTimeout(() => { printing = false; }, 600); }
+  })(window.print.bind(window));
+
+  const prevOpen = window.openBill;
+  if (typeof prevOpen === 'function' && !prevOpen._u3sCleanNum) {
+    window.openBill = async function cleanNumOpenBill(id) {
+      await prevOpen(id);
+      const paper = document.getElementById('billPaper');
+      if (paper) {
+        paper.innerHTML = paper.innerHTML.replace(/([A-Za-z]+)--+/g, '$1-');
+      }
+    };
+    window.openBill._u3sCleanNum = true;
+  }
+})();
+
+(function wirePrintOrientationAndFormat() {
+  const modal = document.getElementById('billModal');
+  if (!modal) return;
+
+  const fmtSel = document.getElementById('modalFormat') || modal.querySelector('select');
+  let orientSel = document.getElementById('modalOrientation');
+
+  if (!orientSel && fmtSel && fmtSel.parentElement) {
+    orientSel = document.createElement('select');
+    orientSel.id = 'modalOrientation';
+    orientSel.innerHTML = '<option value="portrait">Portrait</option><option value="landscape">Landscape</option>';
+    orientSel.style.marginLeft = '6px';
+    fmtSel.insertAdjacentElement('afterend', orientSel);
+  }
+
+  function applyPageRule() {
+    const rawFmt = (fmtSel && fmtSel.value) || 'A4';
+    const fmt = /90/i.test(rawFmt) ? '90MM' : (/A5/i.test(rawFmt) ? 'A5' : 'A4');
+    const orient = (orientSel && orientSel.value) || 'portrait';
+    modal.setAttribute('data-print-fmt', fmt);
+    modal.setAttribute('data-print-orient', orient);
+
+    let styleTag = document.getElementById('u3sPrintPageStyle');
+    if (!styleTag) {
+      styleTag = document.createElement('style');
+      styleTag.id = 'u3sPrintPageStyle';
+      document.head.appendChild(styleTag);
+    }
+    const pageSize = fmt === '90MM' ? '90mm auto' : (fmt + ' ' + orient);
+    styleTag.textContent = '@media print { @page { size: ' + pageSize + '; margin: 8mm; } }';
+  }
+
+  if (fmtSel && !fmtSel.dataset.u3sFmtBound) {
+    fmtSel.dataset.u3sFmtBound = '1';
+    fmtSel.addEventListener('change', applyPageRule);
+  }
+  if (orientSel && !orientSel.dataset.u3sOrientBound) {
+    orientSel.dataset.u3sOrientBound = '1';
+    orientSel.addEventListener('change', applyPageRule);
+  }
+
+  const origPrint = window.print.bind(window);
+  if (!origPrint._u3sOrientWrapped) {
+    const wrapped = function () {
+      applyPageRule();
+      return origPrint.apply(this, arguments);
+    };
+    wrapped._u3sOrientWrapped = true;
+    window.print = wrapped;
+  }
+
+  applyPageRule();
+})();
