@@ -1,0 +1,61 @@
+CREATE TABLE IF NOT EXISTS repair_tickets (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  shop_id UUID NOT NULL REFERENCES shops(id),
+  customer_id UUID NOT NULL REFERENCES customers(id),
+  ticket_no VARCHAR(40) UNIQUE NOT NULL,
+  item_category VARCHAR(40) NOT NULL,
+  item_description TEXT NOT NULL,
+  damage_notes TEXT,
+  gross_weight_g NUMERIC(10,3),
+  status VARCHAR(25) DEFAULT 'RECEIVED',
+  estimated_cost NUMERIC(12,2) DEFAULT 0,
+  advance_paid NUMERIC(12,2) DEFAULT 0,
+  final_charge NUMERIC(12,2) DEFAULT 0,
+  due_amount NUMERIC(12,2) DEFAULT 0,
+  assigned_to VARCHAR(120),
+  promised_date DATE,
+  delivered_at TIMESTAMPTZ,
+  created_by UUID REFERENCES users(id),
+  is_active BOOLEAN DEFAULT TRUE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS warranty_exchange_claims (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  shop_id UUID NOT NULL REFERENCES shops(id),
+  order_id UUID REFERENCES orders(id),
+  order_item_id UUID REFERENCES order_items(id),
+  customer_id UUID NOT NULL REFERENCES customers(id),
+  claim_no VARCHAR(40) UNIQUE NOT NULL,
+  claim_type VARCHAR(25) NOT NULL CHECK (claim_type IN ('EXCHANGE', 'WARRANTY_CLAIM', 'GUARANTEE_CLAIM', 'CREDIT_NOTE')),
+  reason TEXT NOT NULL,
+  status VARCHAR(25) DEFAULT 'OPEN',
+  warranty_expires_on DATE,
+  exchange_weight_g NUMERIC(10,3),
+  exchange_rate_per_g NUMERIC(12,2),
+  credit_issued NUMERIC(12,2) DEFAULT 0,
+  replacement_product_id UUID REFERENCES products(id),
+  resolution_notes TEXT,
+  created_by UUID REFERENCES users(id),
+  approved_by UUID REFERENCES users(id),
+  is_active BOOLEAN DEFAULT TRUE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS cash_drawer_shifts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  shop_id UUID NOT NULL REFERENCES shops(id),
+  opened_by UUID REFERENCES users(id),
+  closed_by UUID REFERENCES users(id),
+  opening_cash NUMERIC(12,2) DEFAULT 0,
+  closing_cash NUMERIC(12,2),
+  expected_cash NUMERIC(12,2),
+  variance_amount NUMERIC(12,2),
+  status VARCHAR(20) DEFAULT 'OPEN',
+  opened_at TIMESTAMPTZ DEFAULT NOW(),
+  closed_at TIMESTAMPTZ
+);

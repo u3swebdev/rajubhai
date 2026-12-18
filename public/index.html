@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>U3S Optical &amp; Jewellery ERP</title>
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <div id="loginView" class="card login-box">
+    <h2>Shop Login</h2>
+    <p style="color:var(--muted);font-size:13px;">Select shop mode first, then sign in.</p>
+    <form id="loginForm">
+      <label>Shop Mode</label>
+      <select id="loginScope">
+        <option value="BOTH">Both (Optical + Jewellery)</option>
+        <option value="OPTICAL">Optical Shop Only</option>
+        <option value="JEWELRY">Jewellery Shop Only</option>
+      </select>
+      <label>Username</label>
+      <input id="loginUser" required autocomplete="username" />
+      <label>Password</label>
+      <input id="loginPass" type="password" required autocomplete="current-password" />
+      <button class="btn" style="width:100%" type="submit">Sign In</button>
+    </form>
+  </div>
+
+  <div id="appShell" class="app-shell" style="display:none;">
+    <aside class="sidebar">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+        <img id="sideLogo" src="" alt="" style="width:38px;height:38px;object-fit:contain;display:none;border-radius:6px;" />
+        <div>
+          <div id="sideShopName" style="font-weight:700;font-size:14px;">Shop ERP</div>
+          <div id="sideRole" style="font-size:11px;color:var(--muted);"></div>
+        </div>
+      </div>
+      <select id="activeShopSelect"></select>
+      <button class="nav-btn active" data-tab="dash">Dashboard</button>
+      <button class="nav-btn" data-tab="billing">Billing &amp; Orders</button>
+      <button class="nav-btn" id="navCustomers" data-tab="customers">Clients &amp; Rx</button>
+      <button class="nav-btn" data-tab="inventory">Inventory &amp; Rates</button>
+      <button class="nav-btn" data-tab="procurement">Suppliers &amp; PO</button>
+      <button class="nav-btn" data-tab="ledger">Accounts &amp; Credit</button>
+      <button class="nav-btn" data-tab="repairs">Repairs</button>
+      <button class="nav-btn" data-tab="claims">Claims &amp; Exchange</button>
+      <button class="nav-btn" data-tab="drawer">Cash Drawer (Z-Report)</button>
+      <button class="nav-btn" data-tab="vendor-accounts">Vendor Accounts &amp; Refunds</button>
+      <button class="nav-btn" id="navSuperadmin" data-tab="superadmin" style="display:none;">Superadmin Settings</button>
+      <div style="margin-top:auto;display:flex;gap:8px;">
+        <select id="paletteSelect" style="width:auto;margin:0;"><option value="teal">Teal</option><option value="royal-gold">Royal Gold</option><option value="emerald">Emerald</option></select><button class="btn secondary" id="themeBtn" style="flex:1">Dark/Light</button>
+        <button class="btn secondary" id="logoutBtn">Logout</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <div class="mobile-topbar"></div>
+        <h1 id="pageTitle" style="margin:0;font-size:22px;">Dashboard</h1>
+        <div id="userBadge" style="font-size:13px;color:var(--muted);"></div>
+      </div>
+
+      <section id="tab-dash" class="tab-panel">
+        <div class="grid-4" id="kpiGrid"></div>
+        <div class="card"><h3>Recent Orders &amp; Bills</h3><div id="recentOrdersTable"></div></div>
+      </section>
+
+      <section id="tab-billing" class="tab-panel" style="display:none;">
+        <div class="card">
+          <h3>Create New Bill / Order</h3>
+          <div class="row-2">
+            <div><label>Customer</label><select id="billCustomer"></select></div>
+            <div><label>Delivery Status</label>
+              <select id="billStatus">
+                <option value="DELIVERED">Delivered</option>
+                <option value="ORDER_TAKEN">Order Taken</option>
+                <option value="LAB_FITTING" data-shop="OPTICAL">Sent to Lab / Fitting</option>
+                <option value="READY">Ready for Pickup</option>
+              </select>
+            </div>
+            <div><label>Payment Mode</label>
+              <select id="billPayMode">
+                <option value="CASH">Cash</option><option value="UPI">UPI / QR</option><option value="CARD">Card</option><option value="SPLIT">Split</option><option value="CREDIT">Udhaar (Credit)</option>
+              </select>
+            </div>
+            <div><label>Bill Format</label>
+              <select id="billFormat"><option value="A4">A4 Tax Invoice</option><option value="A5">A5 Invoice</option><option value="90MM">90mm Thermal Receipt</option></select>
+            </div>
+          </div>
+          <div class="row-2">
+            <div><label>Discount (INR)</label><input id="billDisc" type="number" value="0" /></div>
+            <div id="exchangeWrap"><label>Old Silver Exchange (INR)</label><input id="billExch" type="number" value="0" /></div>
+            <div><label>Paid Amount (INR)</label><input id="billPaid" type="number" value="0" /></div>
+            <div><label>Delivery Date</label><input id="billDeliveryDate" type="date" /></div>
+          </div>
+          <h4>Line Items</h4>
+          <div class="row-2">
+            <select id="pickProduct"></select><button class="btn secondary" id="scanBillBtn" type="button">Scan Barcode</button>
+            <input id="itemQty" type="number" value="1" placeholder="Qty" />
+            <input id="itemWt" type="number" step="0.001" placeholder="Silver Net Wt (g)" />
+            <input id="itemMaking" type="number" value="0" placeholder="Making Charge" />
+            <button class="btn secondary" id="addItemBtn" type="button">+ Add Item</button>
+          </div>
+          <div id="billItemsPreview" style="margin:10px 0;"></div>
+          <button class="btn" id="saveOrderBtn" type="button">Generate Bill</button>
+        </div>
+        <div class="card"><h3>All Invoices</h3><div id="ordersList"></div></div>
+      </section>
+
+      <section id="tab-customers" class="tab-panel" style="display:none;">
+        <div class="row-2">
+          <div class="card">
+            <h3>Add Customer</h3>
+            <input id="custName" placeholder="Full Name" /><input id="custPhone" placeholder="Phone / WhatsApp" />
+            <input id="custEmail" placeholder="Email" /><input id="custGst" placeholder="GSTIN (Optional)" />
+            <input id="custAddr" placeholder="Address" /><input id="custOpening" type="number" value="0" placeholder="Opening Credit Due" />
+            <button class="btn" id="addCustBtn">Save Customer</button>
+          </div>
+          <div class="card" id="rxCard">
+            <h3>Optical Rx Prescription</h3>
+            <select id="rxCustomer"></select>
+            <input id="rxDoctor" placeholder="Doctor / Optometrist" />
+            <div class="row-2">
+              <input id="reSph" placeholder="RE SPH" /><input id="reCyl" placeholder="RE CYL" />
+              <input id="reAxis" placeholder="RE AXIS" /><input id="reAdd" placeholder="RE ADD" />
+              <input id="leSph" placeholder="LE SPH" /><input id="leCyl" placeholder="LE CYL" />
+              <input id="leAxis" placeholder="LE AXIS" /><input id="leAdd" placeholder="LE ADD" />
+            </div>
+            <input id="rxPd" placeholder="PD (e.g. 62mm)" /><input id="rxLens" placeholder="Lens Type (e.g. Blue Cut 1.67)" />
+            <button class="btn" id="saveRxBtn">Save Prescription</button>
+          </div>
+        </div>
+        <div class="card"><h3>Customer Directory</h3><div id="customersStatStrip" class="stat-strip"></div><div id="customersTable"></div></div>
+      </section>
+
+      <section id="tab-inventory" class="tab-panel" style="display:none;">
+        <div class="row-2">
+          <div class="card">
+            <h3>Add Product</h3>
+            <div style="display:flex;gap:8px;align-items:center;"><input id="prodSku" placeholder="SKU / Barcode" /><button class="btn secondary" id="scanSkuBtn" type="button" style="white-space:nowrap;">Scan</button></div><input id="prodName" placeholder="Product Name" />
+            <select id="prodCat">
+              <option value="FRAME" data-shop="OPTICAL">Frame</option>
+              <option value="LENS" data-shop="OPTICAL">Power Lens</option>
+              <option value="SUNGLASS" data-shop="OPTICAL">Designer / Sunglasses</option>
+              <option value="SILVER" data-shop="JEWELRY">Silver Jewelry</option>
+              <option value="GOLD_PLATED" data-shop="JEWELRY">Gold-Plated Jewelry</option>
+            </select>
+            <input id="prodHsn" placeholder="HSN Code" /><input id="prodGst" type="number" value="12" placeholder="GST %" />
+            <input id="prodCost" type="number" placeholder="Purchase Price (Admin/Owner)" />
+            <input id="prodSale" type="number" placeholder="Sale Price" /><input id="prodStock" type="number" value="10" placeholder="Opening Stock" />
+            <button class="btn" id="addProdBtn">Save Product</button>
+          </div>
+          <div class="card" id="metalRatesCard">
+            <h3>Update Daily Metal Rate</h3>
+            <select id="rateType"><option value="SILVER_925">Silver 925 / g</option><option value="SILVER_NORMAL">Silver Standard / g</option><option value="GOLD_PLATED">Gold-Plated Ref / g</option></select>
+            <input id="rateVal" type="number" step="0.01" placeholder="Rate per gram (INR)" />
+            <button class="btn" id="saveRateBtn">Update Rate</button>
+            <div id="ratesList" style="margin-top:12px;"></div>
+          </div>
+        </div>
+        <div class="card"><h3>Inventory Stock</h3><div id="productsTable"></div></div>
+      </section>
+
+      <section id="tab-procurement" class="tab-panel" style="display:none;">
+        <div class="row-2">
+          <div class="card">
+            <h3>Add Supplier</h3>
+            <input id="suppName" placeholder="Supplier Name" /><input id="suppPhone" placeholder="Phone" />
+            <input id="suppGst" placeholder="GSTIN" /><input id="suppAddr" placeholder="Address" />
+            <button class="btn" id="addSuppBtn">Save Supplier</button>
+          </div>
+          <div class="card">
+            <h3>Record Purchase Order (PO)</h3>
+            <select id="poSupplier"></select>
+            <input id="poSub" type="number" placeholder="Subtotal" /><input id="poGst" type="number" placeholder="GST Amount" /><input id="poPaid" type="number" placeholder="Paid Amount" />
+            <button class="btn" id="savePoBtn">Record PO</button>
+          </div>
+        </div>
+        <div class="card"><h3>Suppliers &amp; Payables</h3><div id="suppliersTable"></div><h3 style="margin-top:16px;">Purchase Orders</h3><div id="purchasesTable"></div></div>
+      </section>
+
+      <section id="tab-ledger" class="tab-panel" style="display:none;">
+        <div class="card">
+          <h3>Record Credit Settlement</h3>
+          <div class="row-2">
+            <select id="ledPartyType"><option value="CUSTOMER">Customer</option><option value="SUPPLIER">Supplier</option></select>
+            <select id="ledPartyId"></select>
+            <input id="ledAmount" type="number" placeholder="Amount (INR)" />
+            <select id="ledMode"><option value="CASH">Cash</option><option value="UPI">UPI</option><option value="BANK">Bank Transfer</option></select>
+          </div>
+          <button class="btn" id="saveLedgerBtn">Record Payment</button>
+        </div>
+      </section>
+
+      
+      <section id="tab-repairs" class="tab-panel" style="display:none;">
+        <div class="card">
+          <h3>New Repair Job Ticket</h3>
+          <div class="row-2">
+            <select id="repCustomer"></select>
+            <select id="repCat"><option value="FRAME">Frame</option><option value="LENS">Lens</option><option value="SUNGLASS">Sunglass</option><option value="SILVER">Silver</option><option value="GOLD_PLATED">Gold-Plated</option></select>
+            <input id="repDesc" placeholder="Item Description" />
+            <input id="repDamage" placeholder="Damage / Fault Notes" />
+            <input id="repWt" type="number" step="0.001" placeholder="Gross Wt (g, Jewellery)" />
+            <input id="repEst" type="number" placeholder="Estimated Cost" />
+            <input id="repAdv" type="number" value="0" placeholder="Advance Paid" />
+            <input id="repTech" placeholder="Technician / Lab" />
+            <input id="repDate" type="date" />
+          </div>
+          <button class="btn" id="saveRepairBtn" type="button">Create Repair Ticket</button>
+        </div>
+        <div class="card"><h3>Repair Queue</h3><div id="repairsStatStrip" class="stat-strip"></div><div id="repairsTable"></div></div>
+      </section>
+
+      <section id="tab-claims" class="tab-panel" style="display:none;">
+        <div class="card">
+          <h3>Exchange / Guarantee / Warranty Claim</h3>
+          <div class="row-2">
+            <select id="clmCustomer"></select>
+            <select id="clmType"><option value="EXCHANGE">Exchange</option><option value="WARRANTY_CLAIM">Warranty Claim</option><option value="GUARANTEE_CLAIM">Guarantee Claim</option><option value="CREDIT_NOTE">Credit Note</option></select>
+            <input id="clmReason" placeholder="Reason / Defect Details" />
+            <input id="clmExpiry" type="date" />
+            <input id="clmWt" type="number" step="0.001" placeholder="Exchange Wt (g)" />
+            <input id="clmRate" type="number" step="0.01" placeholder="Rate / g (INR)" />
+            <select id="clmReplaceProd"></select>
+          </div>
+          <button class="btn" id="saveClaimBtn" type="button">Log Claim</button>
+        </div>
+        <div class="card"><h3>Claims Register</h3><div id="claimsStatStrip" class="stat-strip"></div><div id="claimsTable"></div></div>
+      </section>
+
+      
+      <section id="tab-drawer" class="tab-panel" style="display:none;">
+        <div class="card">
+          <h3>Shift Control &amp; Z-Report</h3>
+          <div id="shiftSummary" style="margin-bottom:12px;"></div>
+          <div class="row-2">
+            <input id="openCashAmt" type="number" placeholder="Opening Cash (INR)" />
+            <button class="btn" id="openShiftBtn" type="button">Open Shift</button>
+          </div>
+          <hr />
+          <h4>Record Cash Expense</h4>
+          <div class="row-2">
+            <input id="expCat" placeholder="Category (Tea / Courier / Repair)" />
+            <input id="expAmt" type="number" placeholder="Amount (INR)" />
+            <input id="expNotes" placeholder="Notes" />
+            <button class="btn secondary" id="addExpBtn" type="button">Add Expense</button>
+          </div>
+          <hr />
+          <h4>Close Shift (Z-Report)</h4>
+          <div class="row-2">
+            <input id="closeCashAmt" type="number" placeholder="Counted Closing Cash (INR)" />
+            <input id="closeNotes" placeholder="Closing Remarks" />
+            <button class="btn warn" id="closeShiftBtn" type="button">Close &amp; Print Z-Report</button>
+          </div>
+        </div>
+        <div class="card"><h3>Shift History</h3><div id="shiftHistoryTable"></div></div>
+      
+        <div class="card" style="margin-top:14px;">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;">
+            <h3 style="margin:0;">Expenses &amp; Double-Entry Bookkeeping</h3>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button class="btn secondary" id="exportCsvBtn" type="button">Export Excel (CSV)</button>
+              <button class="btn secondary" id="exportTallyBtn" type="button">Export Tally XML</button>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0;"><input id="gstrFrom" type="date" style="width:auto;margin:0;" title="From Date" /><input id="gstrTo" type="date" style="width:auto;margin:0;" title="To Date" /><button class="btn secondary" id="exportGstr1Btn" type="button">Export GSTR-1 HSN CSV</button></div>
+              <button class="btn secondary" id="printLedgerBtn" type="button">Print / Save PDF</button>
+            </div>
+          </div>
+          <div class="row-2" style="margin-top:12px;">
+            <input id="expCatMain" placeholder="Expense Category (Rent, Salary, Lab)" />
+            <input id="expPayee" placeholder="Payee / Vendor" />
+            <input id="expAmtMain" type="number" step="0.01" placeholder="Amount (INR)" />
+            <input id="expGstMain" type="number" step="0.01" value="0" placeholder="GST (INR)" />
+            <select id="expModeMain"><option value="CASH">CASH</option><option value="UPI">UPI</option><option value="BANK">BANK</option></select>
+            <button class="btn" id="saveExpMainBtn" type="button">Post Expense (Double-Entry)</button>
+          </div>
+          <div id="expensesTable" style="margin-top:10px;"></div>
+        </div>
+        <div class="card">
+          <h3>Manual Journal Voucher (Debit = Credit)</h3>
+          <div class="row-2">
+            <select id="jvDrCode"><option value="1010">1010 Cash</option><option value="1020">1020 Bank/UPI</option><option value="1100">1100 Receivables</option><option value="2010">2010 Payables</option><option value="5010">5010 Expenses</option></select>
+            <select id="jvCrCode"><option value="3010">3010 Capital</option><option value="1010">1010 Cash</option><option value="1020">1020 Bank/UPI</option><option value="4010">4010 Sales</option><option value="2100">2100 GST Payable</option></select>
+            <input id="jvAmt" type="number" step="0.01" placeholder="Amount (INR)" />
+            <input id="jvNarration" placeholder="Narration" />
+            <button class="btn secondary" id="saveJvBtn" type="button">Post Journal</button>
+          </div>
+          <h4>Trial Balance</h4>
+          <div id="trialBalanceTable"></div>
+        </div>
+  
+      </section>
+
+      
+      <section id="tab-vendor-accounts" class="tab-panel" style="display:none;">
+        <div class="card">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;">
+            <h3 style="margin:0;">Vendor / Supplier Accounts, Credits &amp; Refunds</h3>
+            <button class="btn secondary" id="printVendorLedgerBtn" type="button">Print / PDF Statement</button>
+          </div>
+          <div id="vendorStatStrip" class="stat-strip"></div>
+          <div class="row-2">
+            <div>
+              <label>Supplier / Vendor</label>
+              <select id="vaSupplier"></select>
+            </div>
+            <div>
+              <label>Entry Type</label>
+              <select id="vaType">
+                <option value="PAYMENT_OUT">Payment Out (Settle Payable)</option>
+                <option value="CREDIT_NOTE">Credit Note (Return / Allowance)</option>
+                <option value="REFUND_RECEIVED">Refund Received (Cash/Bank In)</option>
+                <option value="ADVANCE_PAID">Advance Paid to Vendor</option>
+                <option value="PO_BILL">Vendor Bill / Payable</option>
+                <option value="DEBIT_ADJUSTMENT">Debit Adjustment</option>
+              </select>
+            </div>
+            <div>
+              <label>Date</label>
+              <input id="vaDate" type="date" />
+            </div>
+            <div>
+              <label>Reference No (PO / Inv / UTR / Cheque)</label>
+              <input id="vaRef" placeholder="e.g. UTR44912 or PO-900001" />
+            </div>
+            <div>
+              <label>Payment Mode</label>
+              <select id="vaMode"><option value="BANK">Bank / NEFT / RTGS</option><option value="UPI">UPI</option><option value="CASH">Cash</option><option value="CHEQUE">Cheque</option></select>
+            </div>
+            <div>
+              <label>Gross Amount (INR)</label>
+              <input id="vaGross" type="number" step="0.01" placeholder="0.00" />
+            </div>
+            <div>
+              <label>GST Amount (INR)</label>
+              <input id="vaGst" type="number" step="0.01" value="0" placeholder="0.00" />
+            </div>
+            <div>
+              <label>Detailed Particulars / Remarks</label>
+              <input id="vaParticulars" placeholder="Reason, item batch, invoice ref, refund note..." />
+            </div>
+          </div>
+          <button class="btn" id="saveVendorEntryBtn" type="button">Post Vendor Entry (Auto Double-Entry)</button>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h3 style="margin:0;">Detailed Vendor Ledger</h3>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <select id="vaFilterSupplier" style="width:auto;margin:0;"></select>
+              <select id="vaFilterType" style="width:auto;margin:0;">
+                <option value="">All Types</option>
+                <option value="PO_BILL">PO Bill</option>
+                <option value="PAYMENT_OUT">Payment Out</option>
+                <option value="CREDIT_NOTE">Credit Note</option>
+                <option value="REFUND_RECEIVED">Refund</option>
+                <option value="ADVANCE_PAID">Advance</option>
+              </select>
+            </div>
+          </div>
+          <div id="vendorLedgerTable"></div>
+        </div>
+      </section>
+
+      <section id="tab-superadmin" class="tab-panel" style="display:none;">
+        <div class="card">
+          <h3>Shop Branding &amp; GST Settings (Superadmin Only)</h3>
+          <input id="cfgName" placeholder="Shop Name" /><input id="cfgTagline" placeholder="Tagline" />
+          <input id="cfgGst" placeholder="GSTIN" /><input id="cfgPhone" placeholder="Phone" />
+          <input id="cfgAddr" placeholder="Address" /><input id="cfgPrefix" placeholder="Invoice Prefix" />
+          <select id="cfgFormat"><option value="A4">A4</option><option value="A5">A5</option><option value="90MM">90MM</option></select>
+          <button class="btn" id="saveShopCfgBtn">Save Branding</button>
+          <hr />
+          <label>Upload Shop Logo</label>
+          <input id="cfgLogoFile" type="file" accept="image/*" />
+          <button class="btn warn" id="uploadLogoBtn">Upload Logo</button>
+        </div>
+        <div class="card">
+          <h3>Create Client / Cashier Login</h3>
+          <div class="row-2">
+            <input id="newUser" placeholder="Username" /><input id="newUserName" placeholder="Full Name" />
+            <input id="newUserPass" type="password" placeholder="Password" />
+            <select id="newUserRole"><option value="CLIENT_OWNER">CLIENT_OWNER</option><option value="CASHIER">CASHIER</option></select>
+          </div>
+          <button class="btn" id="createUserBtn">Create User</button>
+          <div id="usersTable" style="margin-top:12px;"></div>
+        </div>
+      </section>
+
+      <footer class="footer">Designed &amp; Developed by U3S Business Soluctions | www.u3swebdev.in | +91-7992616555</footer>
+    
+<section id="tab-superadmin" class="tab-panel" data-superadmin-only="true" style="display:none;margin-top:16px;">
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;">
+    <div class="card" style="padding:18px;border-radius:12px;border:1px solid var(--border,#cbd5e1);background:var(--surface,#fff);">
+      <h3 style="margin:0 0 12px 0;">Shop Profile (Portal, Bill &amp; WhatsApp)</h3>
+      <div style="display:grid;gap:10px;">
+        <label>Shop Name <input id="saShopName" type="text" placeholder="Raju Silver &amp; Gold-Plated Jewellery" /></label>
+        <label>GSTIN (Odisha) <input id="saShopGst" type="text" placeholder="21XXXXX0000X1Z5" /></label>
+        <label>Mobile Number <input id="saShopPhone" type="text" placeholder="+91-7992616555" /></label>
+        <label>Address <textarea id="saShopAddress" rows="2" placeholder="Janla / Bhubaneswar, Odisha"></textarea></label>
+        <button id="saveShopProfileBtn" type="button" class="btn btn-primary">Save Shop Profile</button>
+      </div>
+    </div>
+    <div class="card" style="padding:18px;border-radius:12px;border:1px solid var(--border,#cbd5e1);background:var(--surface,#fff);">
+      <h3 style="margin:0 0 12px 0;">Client Login Credentials</h3>
+      <div style="display:grid;gap:10px;">
+        <label>Select User <select id="saUserSelect"><option value="">Loading users...</option></select></label>
+        <label>Client ID / Username <input id="saNewUsername" type="text" placeholder="owner" /></label>
+        <label>New Password <input id="saNewPassword" type="password" placeholder="Leave blank to keep current" /></label>
+        <button id="saveClientCredsBtn" type="button" class="btn btn-primary">Update Credentials</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+  </div>
+
+  <div id="billModal" class="modal-backdrop">
+    <div style="display:flex;flex-direction:column;gap:10px;max-width:95vw;">
+      <div class="no-print" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;">
+        <select id="modalFormat" style="width:auto;margin:0;"><option value="A4">A4</option><option value="A5">A5</option><option value="90MM">90MM Thermal</option></select>
+        <button class="btn" onclick="window.print()">Print Bill</button>
+        <button class="btn" id="shareWaBtn">Send WhatsApp</button>
+        <button class="btn" id="shareEmailBtn">Send Email</button>
+        <button class="btn secondary" id="closeModalBtn">Close</button>
+      </div>
+      <div id="billPaper" class="bill-paper p-A4"></div>
+    </div>
+  </div>
+
+    <div id="scanModal" class="modal-backdrop">
+    <div class="card" style="width:min(480px,95vw);margin:0;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h3 style="margin:0;">Scan Barcode / QR</h3>
+        <button class="btn secondary" id="closeScanBtn" type="button">Stop</button>
+      </div>
+      <div id="scanStatus" style="font-size:12px;color:var(--muted);margin-bottom:8px;">Starting rear camera...</div>
+      <video id="scanVideo" playsinline muted style="width:100%;border-radius:8px;background:#000;display:none;"></video>
+      <div id="qrReader" style="width:100%;display:none;"></div>
+    </div>
+  </div>
+  <script src="/vendor/html5-qrcode/html5-qrcode.min.js"></script>
+  
+  <div id="waModal" class="modal-backdrop">
+    <div class="card" style="width:min(440px,95vw);margin:0;">
+      <h3 style="margin-top:0;">Select WhatsApp Number</h3>
+      <label>Saved Client / Vendor</label>
+      <select id="waPresetSelect"></select>
+      <label>Number to Send (with country code, e.g. 919876543210)</label>
+      <input id="waTargetPhone" placeholder="919876543210" />
+      <label>Message Preview</label>
+      <textarea id="waMessageText" rows="4"></textarea>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button class="btn secondary" id="waCancelBtn" type="button">Cancel</button>
+        <button class="btn secondary" id="waOpenWebBtn" type="button">Open WhatsApp</button>
+        <button class="btn" id="waSendApiBtn" type="button">Send via API</button>
+      </div>
+    </div>
+  </div>
+  
+  <div id="detailDrawerBackdrop" class="detail-drawer-backdrop">
+    <aside id="detailDrawer" class="detail-drawer">
+      <div class="drawer-head">
+        <div>
+          <div id="drawerKicker" style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;">Details</div>
+          <h3 id="drawerTitle" style="margin:2px 0 0;">Record</h3>
+        </div>
+        <button class="btn secondary" id="closeDrawerBtn" type="button">Close</button>
+      </div>
+      <div id="drawerBody"></div>
+    </aside>
+  </div>
+  <script src="/js/app.js"></script>
+</body>
+</html>
