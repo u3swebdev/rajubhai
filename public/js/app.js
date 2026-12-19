@@ -2292,3 +2292,139 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 })();
 /* U3S_WS_WA_SHARE_END */
+
+/* U3S_ITEM4_5_START */
+(function u3sRepairBillAndPrintFormats() {
+  const byId = (id) => document.getElementById(id);
+
+  function fmtPhone(raw) {
+    const d = String(raw || '').replace(/\D/g, '');
+    if (!d) return '';
+    return d.length === 10 ? '91' + d : d;
+  }
+
+  function applyPrintFormatAttr() {
+    const modal = byId('billModal');
+    const sel = byId('u3sPrintFormatSel');
+    if (!modal || !sel) return;
+    const mode = sel.value || 'A4';
+    modal.setAttribute('data-print-format', mode);
+    document.body.setAttribute('data-u3s-print-format', mode);
+  }
+
+  function hydrateRepairBillData(btn, rows) {
+    if (!btn) return;
+    const code = btn.dataset.repCode || '';
+    const match = Array.isArray(rows)
+      ? rows.find((r) => String(r.ticket_no || r.id || '') === String(code))
+      : null;
+    if (!match) return;
+    if (match.customer_phone) btn.dataset.repPhone = match.customer_phone;
+    if (match.customer_email) btn.dataset.repEmail = match.customer_email;
+    if (match.advance_paid != null) btn.dataset.repAdvance = String(match.advance_paid);
+    if (match.balance_due != null) btn.dataset.repBalance = String(match.balance_due);
+    if (match.due_amount != null && !btn.dataset.repBalance) btn.dataset.repBalance = String(match.due_amount);
+    if (match.damage_notes || match.item_description) {
+      btn.dataset.repNotes = String(match.damage_notes || match.item_description);
+    }
+    if (match.gstin) btn.dataset.repGstin = String(match.gstin);
+    if (match.hsn_code) btn.dataset.repHsn = String(match.hsn_code);
+  }
+
+  const origFetch = window.fetch;
+  if (origFetch && !window.__u3sRepairFetchHooked) {
+    window.__u3sRepairFetchHooked = true;
+    window.fetch = async function (...args) {
+      const res = await origFetch.apply(this, args);
+      const url = String((args[0] && args[0].url) || args[0] || '');
+      if (url.includes('/api/claims/repairs') && res.ok) {
+        try {
+          const clone = res.clone();
+          const data = await clone.json();
+          const rows = Array.isArray(data) ? data : (Array.isArray(data && data.repairs) ? data.repairs : []);
+          window.__u3sLatestRepairs = rows;
+          setTimeout(() => {
+            document.querySelectorAll('.u3s-repair-bill-btn').forEach((b) => hydrateRepairBillData(b, rows));
+          }, 120);
+        } catch (_) {}
+      }
+      return res;
+    };
+  }
+
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!t) return;
+
+    const repBtn = t.closest ? t.closest('.u3s-repair-bill-btn') : null;
+    if (repBtn) {
+      hydrateRepairBillData(repBtn, window.__u3sLatestRepairs || []);
+      setTimeout(() => {
+        const modal = byId('billModal');
+        const slot = modal && modal.querySelector('#u3sModalReceiptSlot');
+        if (!modal || !slot) return;
+
+        const ticket = repBtn.dataset.repCode || '-';
+        const cust = repBtn.dataset.repCust || '-';
+        const amt = Number(repBtn.dataset.repCost || 0);
+        const adv = Number(repBtn.dataset.repAdvance || 0);
+        const bal = repBtn.dataset.repBalance !== undefined ? Number(repBtn.dataset.repBalance) : Math.max(0, amt - adv);
+        const notes = repBtn.dataset.repNotes || 'Standard repair / servicing';
+        const gstin = repBtn.dataset.repGstin || 'Odisha GST (As per shop profile)';
+        const hsn = repBtn.dataset.repHsn || '9987 / 7113';
+        const phone = fmtPhone(repBtn.dataset.repPhone || '');
+        const email = (repBtn.dataset.repEmail || '').trim();
+        const shopSel = byId('shopSelect') || byId('activeShopSelect');
+        const shopName = shopSel && shopSel.selectedOptions && shopSel.selectedOptions[0]
+          ? shopSel.selectedOptions[0].textContent.trim()
+          : 'Image Jewellery & Opticals';
+
+        slot.innerHTML =
+          '<div class="u3s-pro-receipt-head">' +
+            '<div><h3 style="margin:0;font-size:18px;">REPAIR JOB RECEIPT</h3><div style="font-size:12px;opacity:0.78;">Odisha, India Jurisdiction | GSTIN: ' + gstin + ' | HSN: ' + hsn + '</div></div>' +
+            '<div style="text-align:right;font-weight:600;">' + shopName + '</div>' +
+          '</div>' +
+          '<div class="u3s-pro-grid">' +
+            '<div class="u3s-pro-kv"><small>Ticket No</small><strong>' + ticket + '</strong></div>' +
+            '<div class="u3s-pro-kv"><small>Customer</small><strong>' + cust + '</strong></div>' +
+            '<div class="u3s-pro-kv"><small>Estimated / Advance / Balance</small><strong>Rs ' + amt.toFixed(2) + ' / Rs ' + adv.toFixed(2) + ' / Rs ' + bal.toFixed(2) + '</strong></div>' +
+            '<div class="u3s-pro-kv"><small>Item &amp; Fault Notes</small><strong>' + notes + '</strong></div>' +
+          '</div>' +
+          '<div style="font-size:12px;opacity:0.82;">Contact: ' + (phone || 'Not on file') + (email ? ' | ' + email : '') + ' | Retain receipt for handover &amp; warranty.</div>';
+
+        const summary = shopName + ' | Ticket: ' + ticket + ' | Customer: ' + cust + ' | Notes: ' + notes + ' | Total: Rs ' + amt.toFixed(2) + ' | Adv: Rs ' + adv.toFixed(2) + ' | Bal: Rs ' + bal.toFixed(2) + ' | GSTIN: ' + gstin + ' | HSN: ' + hsn;
+        const waBtn = byId('u3sShareWhatsAppBtn');
+        if (waBtn) {
+          waBtn.onclick = (ev) => {
+            ev.preventDefault();
+            const base = phone ? 'https://wa.me/' + phone : 'https://wa.me/';
+            window.open(base + '?text=' + encodeURIComponent(summary), '_blank', 'noopener,noreferrer');
+          };
+        }
+        const mailBtn = byId('u3sShareEmailBtn');
+        if (mailBtn) {
+          mailBtn.onclick = (ev) => {
+            ev.preventDefault();
+            const subj = encodeURIComponent('Repair Receipt ' + ticket + ' - ' + shopName);
+            const to = encodeURIComponent(email);
+            window.location.href = 'mailto:' + to + '?subject=' + subj + '&body=' + encodeURIComponent(summary);
+          };
+        }
+        applyPrintFormatAttr();
+      }, 40);
+    }
+
+    if (t.id === 'u3sPrintFormatSel') applyPrintFormatAttr();
+  }, true);
+
+  document.addEventListener('change', (e) => {
+    if (e.target && e.target.id === 'u3sPrintFormatSel') applyPrintFormatAttr();
+  });
+
+  const origPrint = window.print.bind(window);
+  window.print = function () {
+    applyPrintFormatAttr();
+    return origPrint();
+  };
+})();
+/* U3S_ITEM4_5_END */

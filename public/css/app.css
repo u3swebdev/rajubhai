@@ -1016,3 +1016,21 @@ body.erp-logged-out .erp-footer {
   #billModal .u3s-modal-top, #billModal .u3s-pro-footer-bar { display: none !important; }
 }
 /* U3S_MODAL_PRO_END */
+
+/* U3S_PRINT_PAGES_START */
+@media print {
+  body[data-u3s-print-format="A4"] { @page { size: A4 portrait; margin: 12mm; } }
+  body[data-u3s-print-format="A5"] { @page { size: A5 portrait; margin: 8mm; } }
+  body[data-u3s-print-format="90MM"] {
+    @page { size: 90mm auto; margin: 4mm; }
+    #billModal .u3s-modal-box,
+    #billModal .u3s-pro-receipt {
+      width: 82mm !important;
+      max-width: 82mm !important;
+      padding: 4mm !important;
+      font-size: 11px !important;
+    }
+    #billModal .u3s-pro-grid { grid-template-columns: 1fr !important; }
+  }
+}
+/* U3S_PRINT_PAGES_END */

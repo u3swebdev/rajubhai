@@ -12,29 +12,61 @@ router.get('/repairs', authRequired, async (req, res) => {
 });
 
 router.post('/repairs', authRequired, async (req, res) => {
-
-    const custId = (d.customer_id || d.customerId || '').toString().trim();
-    if (!custId) {
-      return res.status(400).json({ error: 'Please select a customer before creating a repair ticket.' });
-    }
-    const shopId = (d.shop_id || (req.user && req.user.shop_id) || '').toString().trim();
-    if (!shopId) {
-      return res.status(400).json({ error: 'Active shop_id is required.' });
-    }
-    const assignedTo = (typeof d.assigned_to === 'string' && /^[0-9a-f-]{36}$/i.test(d.assigned_to.trim()))
+  const d = req.body || {};
+  const custId = (d.customer_id || d.customerId || '').toString().trim();
+  if (!custId) {
+    return res.status(400).json({ error: 'Please select a customer before creating a repair ticket.' });
+  }
+  const shopId = (d.shop_id || (req.user && req.user.shop_id) || '').toString().trim();
+  if (!shopId) {
+    return res.status(400).json({ error: 'Active shop_id is required.' });
+  }
+  const assignedTo =
+    typeof d.assigned_to === 'string' && /^[0-9a-f-]{36}$/i.test(d.assigned_to.trim())
       ? d.assigned_to.trim()
       : null;
 
-  const d = req.body;
   const est = Number(d.estimated_cost || 0);
   const adv = Number(d.advance_paid || 0);
-  const due = Math.max(0, est - adv);
+  const finalCharge = d.final_charge !== undefined ? Number(d.final_charge) : est;
+  const due = Math.max(0, finalCharge - adv);
   const ticketNo = 'REP-' + Date.now().toString().slice(-6);
-  const q = await pool.query(
-    'INSERT INTO repair_tickets (shop_id, customer_id, ticket_no, item_category, item_description, damage_notes, gross_weight_g, estimated_cost, advance_paid, final_charge, due_amount, assigned_to, promised_date, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$8,$10,$11,$12,$13) RETURNING *',
-    [shopId, custId, ticketNo, d.item_category, d.item_description, d.damage_notes || null, d.gross_weight_g || null, est, adv, due, assignedTo, d.promised_date || null, req.user.id]
-  );
-  res.json(q.rows[0]);
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const q = await client.query(
+      `INSERT INTO repair_tickets (
+         shop_id, customer_id, ticket_no, item_category, item_description,
+         damage_notes, gross_weight_g, estimated_cost, advance_paid,
+         final_charge, due_amount, assigned_to, promised_date, created_by
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+      [
+        shopId,
+        custId,
+        ticketNo,
+        d.item_category || 'FRAME',
+        d.item_description || '',
+        d.damage_notes || null,
+        d.gross_weight_g || null,
+        est,
+        adv,
+        finalCharge,
+        due,
+        assignedTo,
+        d.promised_date || null,
+        req.user ? req.user.id : null
+      ]
+    );
+    await client.query('COMMIT');
+    res.status(201).json(q.rows[0]);
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[POST /api/claims/repairs]', err);
+    res.status(500).json({ error: 'Failed to create repair ticket.' });
+  } finally {
+    client.release();
+  }
 });
 
 router.patch('/repairs/:id/status', authRequired, async (req, res) => {
