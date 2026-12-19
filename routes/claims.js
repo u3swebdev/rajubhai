@@ -12,6 +12,19 @@ router.get('/repairs', authRequired, async (req, res) => {
 });
 
 router.post('/repairs', authRequired, async (req, res) => {
+
+    const custId = (d.customer_id || d.customerId || '').toString().trim();
+    if (!custId) {
+      return res.status(400).json({ error: 'Please select a customer before creating a repair ticket.' });
+    }
+    const shopId = (d.shop_id || (req.user && req.user.shop_id) || '').toString().trim();
+    if (!shopId) {
+      return res.status(400).json({ error: 'Active shop_id is required.' });
+    }
+    const assignedTo = (typeof d.assigned_to === 'string' && /^[0-9a-f-]{36}$/i.test(d.assigned_to.trim()))
+      ? d.assigned_to.trim()
+      : null;
+
   const d = req.body;
   const est = Number(d.estimated_cost || 0);
   const adv = Number(d.advance_paid || 0);
@@ -19,7 +32,7 @@ router.post('/repairs', authRequired, async (req, res) => {
   const ticketNo = 'REP-' + Date.now().toString().slice(-6);
   const q = await pool.query(
     'INSERT INTO repair_tickets (shop_id, customer_id, ticket_no, item_category, item_description, damage_notes, gross_weight_g, estimated_cost, advance_paid, final_charge, due_amount, assigned_to, promised_date, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$8,$10,$11,$12,$13) RETURNING *',
-    [d.shop_id, d.customer_id, ticketNo, d.item_category, d.item_description, d.damage_notes || null, d.gross_weight_g || null, est, adv, due, d.assigned_to || null, d.promised_date || null, req.user.id]
+    [shopId, custId, ticketNo, d.item_category, d.item_description, d.damage_notes || null, d.gross_weight_g || null, est, adv, due, assignedTo, d.promised_date || null, req.user.id]
   );
   res.json(q.rows[0]);
 });

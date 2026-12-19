@@ -866,3 +866,153 @@ body.erp-logged-out .erp-footer {
   #u3sModalBar { display: none !important; }
 }
 /* U3S_COMPACT_ERP_UI_END */
+
+/* U3S_STRICT_ALIGNMENT_START */
+#u3sBillingSuite .grid,
+#u3sBillingSuite .form-grid,
+.billing-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 1024px) {
+  #u3sBillingSuite .grid,
+  #u3sBillingSuite .form-grid,
+  .billing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  #u3sBillingSuite .grid,
+  #u3sBillingSuite .form-grid,
+  .billing-grid { grid-template-columns: 1fr; }
+}
+#u3sCustomItemBox {
+  display: none;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 10px;
+  width: 100%;
+  margin-top: 8px;
+}
+#u3sCustomItemBox.is-open { display: grid; }
+.u3s-otc-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  margin-right: 12px;
+  font-weight: 600;
+}
+.u3s-repair-bill-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+/* U3S_STRICT_ALIGNMENT_END */
+
+/* U3S_TAB_POLISH_START */
+.nav-tabs, .tabs, .tab-bar, [role="tablist"] {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.nav-tabs > *, .tabs > *, .tab-bar > *, [role="tablist"] > * {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+/* U3S_TAB_POLISH_END */
+
+/* U3S_MODAL_PRO_START */
+#billModal {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.65);
+  backdrop-filter: blur(4px);
+}
+#billModal.is-open { display: flex; }
+#billModal .u3s-modal-box {
+  width: min(94vw, 820px);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--surface, #ffffff);
+  color: var(--text, #0f172a);
+  box-shadow: 0 24px 60px rgba(2, 6, 23, 0.32);
+  overflow: hidden;
+}
+#billModal .u3s-modal-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+}
+#billModal .u3s-modal-close-x {
+  appearance: none;
+  border: 1px solid var(--border, #cbd5e1);
+  background: transparent;
+  color: inherit;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+#billModal .u3s-pro-receipt {
+  padding: 20px 24px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  flex: 1 1 auto;
+}
+#billModal .u3s-pro-receipt-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+  border-bottom: 2px solid #92400e;
+}
+#billModal .u3s-pro-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+@media (max-width: 640px) { #billModal .u3s-pro-grid { grid-template-columns: 1fr; } }
+#billModal .u3s-pro-kv {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #e2e8f0);
+  background: var(--surface-alt, #f8fafc);
+}
+#billModal .u3s-pro-kv small { display: block; font-size: 11px; text-transform: uppercase; opacity: 0.72; }
+#billModal .u3s-pro-footer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border, #e2e8f0);
+  background: var(--surface-alt, #f8fafc);
+}
+#billModal .u3s-pro-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+@media print {
+  body > *:not(#billModal) { display: none !important; }
+  #billModal, #billModal.is-open { position: static !important; display: block !important; padding: 0 !important; background: #fff !important; }
+  #billModal .u3s-modal-box { width: 100% !important; max-height: none !important; box-shadow: none !important; border: none !important; }
+  #billModal .u3s-modal-top, #billModal .u3s-pro-footer-bar { display: none !important; }
+}
+/* U3S_MODAL_PRO_END */

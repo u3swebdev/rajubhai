@@ -551,4 +551,50 @@ router.get('/admin/users', authRequired, requireSuperAdmin, async (req, res) => 
     return res.status(500).json({ error: err.message });
   }
 });
+/* U3S_GST_LEDGER_EXPORTS_START */
+function u3sCsvCell(v) {
+  const s = v === null || v === undefined ? "" : String(v);
+  return '"' + s.replace(/"/g, '""') + '"';
+}
+router.get("/exports/gst-summary", authRequired, async (req, res) => {
+  try {
+    const shopId = req.query.shop_id || (req.user && req.user.shop_id) || null;
+    const params = [];
+    let where = "WHERE 1=1";
+    if (shopId) { params.push(shopId); where += " AND o.shop_id = $" + params.length; }
+    const sql =
+      "SELECT o.invoice_no, o.created_at, o.sale_channel, o.subtotal, o.discount_amount, " +
+      "o.cgst_amount, o.sgst_amount, o.grand_total, o.paid_amount, o.due_amount, " +
+      "oi.item_name, oi.hsn_code, oi.qty, oi.line_total, oi.is_custom, oi.particulars " +
+      "FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id " +
+      where + " ORDER BY o.created_at DESC LIMIT 2000";
+    const { rows } = await pool.query(sql, params);
+    const header = ["invoice_no","created_at","sale_channel","item_name","hsn_code","qty","subtotal","discount_amount","cgst_amount","sgst_amount","grand_total","paid_amount","due_amount","is_custom","particulars"];
+    const csv = [header.join(",")].concat(rows.map((r) => header.map((h) => u3sCsvCell(r[h])).join(","))).join("\r\n");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", "attachment; filename=\"odisha-gst-summary.csv\"");
+    res.send(csv);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get("/exports/ledger", authRequired, async (req, res) => {
+  try {
+    const shopId = req.query.shop_id || (req.user && req.user.shop_id) || null;
+    const params = [];
+    let where = "WHERE 1=1";
+    if (shopId) { params.push(shopId); where += " AND shop_id = $" + params.length; }
+    const sql = "SELECT * FROM ledger_entries " + where + " ORDER BY created_at DESC LIMIT 2000";
+    const { rows } = await pool.query(sql, params);
+    const header = Object.keys(rows[0] || { id: "", shop_id: "", entry_type: "", narration: "", created_at: "" });
+    const csv = [header.join(",")].concat(rows.map((r) => header.map((h) => u3sCsvCell(r[h])).join(","))).join("\r\n");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", "attachment; filename=\"erp-ledger-export.csv\"");
+    res.send(csv);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+/* U3S_GST_LEDGER_EXPORTS_END */
 module.exports = router;

@@ -20,3 +20,8 @@ app.use((req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html'))
 
 const PORT = process.env.PORT || 4070;
 app.listen(PORT, () => console.log('U3S Clean Dual-Shop ERP running at http://localhost:' + PORT));
+
+/* U3S_POOL_HARDEN */
+process.on('unhandledRejection', (err) => {
+  console.error('[U3S unhandledRejection]', err && err.message ? err.message : err);
+});

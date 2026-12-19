@@ -1843,3 +1843,452 @@ document.addEventListener('DOMContentLoaded', () => {
 })();
 /* U3S_AUTO_CALC_AND_PRINT_END */
 });
+
+/* U3S_CLEAN_RUNTIME_START */
+(function u3sCleanRuntime() {
+  const STAGES = ['SENT', 'IN_WORK', 'QC', 'READY', 'DELIVERED'];
+  const byId = (id) => document.getElementById(id);
+  let loadedOnce = false;
+
+  function getToken() {
+    return (
+      localStorage.getItem('u3s_token') ||
+      sessionStorage.getItem('u3s_token') ||
+      window.authToken ||
+      ''
+    );
+  }
+
+  function authHeaders(extra) {
+    const t = getToken();
+    return Object.assign({}, extra || {}, t ? { Authorization: 'Bearer ' + t } : {});
+  }
+
+  async function hydrateCustomersAndCustom() {
+    const billCust = byId('billCustomer');
+    let custOpts = billCust ? [...billCust.options].filter((o) => o.value) : [];
+
+    if (!custOpts.length && getToken()) {
+      try {
+        const res = await fetch('/api/customers', { headers: authHeaders() });
+        if (res.ok) {
+          const data = await res.json();
+          const list = Array.isArray(data) ? data : (Array.isArray(data.customers) ? data.customers : []);
+          custOpts = list.map((c) => ({
+            value: c.id,
+            textContent: c.full_name || c.name || c.phone || c.id
+          }));
+          if (billCust && custOpts.length) {
+            billCust.innerHTML = '<option value="">Select Customer</option>' +
+              custOpts.map((o) => '<option value="' + o.value + '">' + o.textContent + '</option>').join('');
+          }
+        }
+      } catch (_) {}
+    }
+
+    const dl = byId('customerAutocompleteList');
+    if (dl && custOpts.length) {
+      dl.innerHTML = custOpts
+        .map((o) => '<option value="' + String(o.textContent || '').replace(/"/g, '&quot;') + '" data-id="' + o.value + '"></option>')
+        .join('');
+    }
+
+    const itemSel = byId('pickProduct') || byId('billItemSelect');
+    if (itemSel && ![...itemSel.options].some((o) => o.value === 'CUSTOM')) {
+      const opt = document.createElement('option');
+      opt.value = 'CUSTOM';
+      opt.textContent = 'Custom (Power Glass / Sunglass / Jewellery / Article)';
+      itemSel.appendChild(opt);
+    }
+
+    for (const secId of ['tab-repairs', 'tab-claims']) {
+      const sec = byId(secId);
+      if (!sec) continue;
+      sec.querySelectorAll('select').forEach((sel) => {
+        const isCust = /customer|client/i.test(sel.id + ' ' + (sel.getAttribute('aria-label') || ''));
+        if (isCust && sel.options.length <= 1 && custOpts.length) {
+          sel.innerHTML = '<option value="">Select Customer</option>' +
+            custOpts.map((o) => '<option value="' + o.value + '">' + o.textContent + '</option>').join('');
+        }
+        if (sel.options.length > 0 && !String(sel.options[0].textContent || '').trim()) {
+          sel.options[0].textContent = isCust ? 'Select Customer' : 'Select Type';
+        }
+      });
+    }
+  }
+
+  function renderRepairQueue(rows) {
+    const repSec = byId('tab-repairs');
+    if (!repSec) return;
+    const h = [...repSec.querySelectorAll('h2, h3, h4')].find((el) => /repair queue/i.test(el.textContent || ''));
+    const card = h ? h.closest('.card, section, div') : null;
+    if (!card) return;
+
+    let tbody = byId('u3sRepairQueueBody');
+    if (!tbody) {
+      const wrap = document.createElement('div');
+      wrap.style.overflowX = 'auto';
+      wrap.innerHTML =
+        '<table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:13px;">' +
+        '<thead><tr><th style="text-align:left;padding:6px;">Ticket</th><th style="text-align:left;padding:6px;">Customer</th><th style="text-align:left;padding:6px;">Type</th><th style="text-align:left;padding:6px;">Est. Cost</th><th style="text-align:left;padding:6px;">Bill</th></tr></thead>' +
+        '<tbody id="u3sRepairQueueBody"></tbody></table>';
+      card.appendChild(wrap);
+      tbody = byId('u3sRepairQueueBody');
+    }
+
+    if (!Array.isArray(rows) || !rows.length) {
+      tbody.innerHTML = '<tr><td colspan="5" style="padding:8px;color:#64748b;">No open repair tickets yet.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = rows.map((t) => {
+      const code = t.ticket_no || t.id || 'REP';
+      const cust = t.customer_name || '-';
+      const kind = t.item_type || t.item_category || 'Repair';
+      const cost = t.estimated_cost || t.amount || 0;
+      return (
+        '<tr><td style="padding:6px;">' + code + '</td>' +
+        '<td style="padding:6px;">' + cust + '</td>' +
+        '<td style="padding:6px;">' + kind + '</td>' +
+        '<td style="padding:6px;">Rs ' + cost + '</td>' +
+        '<td style="padding:6px;"><button type="button" class="btn u3s-repair-bill-btn" data-rep-code="' + code + '" data-rep-cust="' + cust + '" data-rep-cost="' + cost + '">Repair Bill</button></td></tr>'
+      );
+    }).join('');
+  }
+
+  async function loadWorkshopAndRepairs(force) {
+    const wsBox = byId('u3sWorkshopJobsList');
+    const token = getToken();
+    if (!token) {
+      if (wsBox) wsBox.textContent = 'Sign in to load workshop jobs.';
+      return;
+    }
+    if (loadedOnce && !force) return;
+    try {
+      const [ordRes, repRes] = await Promise.all([
+        fetch('/api/orders', { headers: authHeaders() }),
+        fetch('/api/claims/repairs', { headers: authHeaders() }).catch(() => null)
+      ]);
+      if (ordRes.status === 401) {
+        if (wsBox) wsBox.textContent = 'Sign in to load workshop jobs.';
+        return;
+      }
+      loadedOnce = true;
+      if (wsBox && ordRes.ok) {
+        const data = await ordRes.json();
+        const list = Array.isArray(data) ? data : (Array.isArray(data.orders) ? data.orders : []);
+        const jobs = list.filter((o) => String(o.order_status || '').toUpperCase() !== 'DELIVERED').slice(0, 15);
+        wsBox.innerHTML = jobs.length
+          ? '<table style="width:100%;border-collapse:collapse;"><thead><tr><th style="text-align:left;padding:6px;">Invoice</th><th style="text-align:left;padding:6px;">Customer</th><th style="text-align:left;padding:6px;">Stage</th><th style="text-align:left;padding:6px;">Update</th><th style="text-align:left;padding:6px;">Share</th></tr></thead><tbody>' +
+            jobs.map((j) => {
+              const cur = STAGES.includes(String(j.order_status || '').toUpperCase()) ? String(j.order_status).toUpperCase() : 'SENT';
+              const opts = STAGES.map((s) => '<option value="' + s + '"' + (s === cur ? ' selected' : '') + '>' + s + '</option>').join('');
+              return '<tr><td style="padding:6px;">' + (j.invoice_no || j.id) + '</td><td style="padding:6px;">' + (j.customer_name || '-') + '</td><td style="padding:6px;">' + cur + '</td><td style="padding:6px;"><select data-u3s-job-id="' + j.id + '" aria-label="Workshop stage">' + opts + '</select></td><td style="padding:6px;"><button type="button" class="btn u3s-ws-wa-btn" data-inv="' + String(j.invoice_no || j.id || '').replace(/"/g, '&quot;') + '" data-cust="' + String(j.customer_name || 'Customer').replace(/"/g, '&quot;') + '" data-stage="' + cur + '" data-phone="' + String(j.customer_phone || j.phone || '').replace(/\D/g, '') + '">WhatsApp</button></td></tr>';
+            }).join('') + '</tbody></table>'
+          : 'No active workshop jobs in queue.';
+      }
+      if (repRes && repRes.ok) {
+        const rData = await repRes.json();
+        const rows = Array.isArray(rData) ? rData : (Array.isArray(rData && rData.repairs) ? rData.repairs : []);
+        renderRepairQueue(rows);
+      }
+    } catch (_) {
+      if (wsBox) wsBox.textContent = 'Sign in to load workshop jobs.';
+    }
+  }
+
+  async function downloadCsv(path, filename) {
+    const shopSel = byId('shopSelect') || byId('activeShopSelect');
+    const qs = shopSel && shopSel.value ? '?shop_id=' + encodeURIComponent(shopSel.value) : '';
+    const res = await fetch(path + qs, { headers: authHeaders() });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  document.addEventListener('click', (e) => {
+    if (!e.target) return;
+    if (e.target.closest && e.target.closest('[role="tab"], .tab, .nav-tab, button, a')) {
+      setTimeout(() => { hydrateCustomersAndCustom(); loadWorkshopAndRepairs(false); }, 120);
+    }
+    if (e.target.id === 'u3sExportGstBtn') downloadCsv('/api/exports/gst-summary', 'odisha-gst-summary.csv');
+    if (e.target.id === 'u3sExportLedgerBtn') downloadCsv('/api/exports/ledger', 'erp-ledger-export.csv');
+    const repBtn = e.target.closest ? e.target.closest('.u3s-repair-bill-btn') : null;
+    if (repBtn) {
+      const modal = byId('billModal');
+      const body = modal && (modal.querySelector('#billPreview, .bill-preview, .modal-body') || modal);
+      if (body) {
+        body.querySelectorAll('.u3s-repair-receipt-banner').forEach((n) => n.remove());
+        const banner = document.createElement('div');
+        banner.className = 'u3s-repair-receipt-banner';
+        banner.style.cssText = 'padding:10px;border:1px dashed #64748b;margin-bottom:10px;font-size:12px;';
+        banner.textContent = 'REPAIR BILL | Ticket: ' + (repBtn.dataset.repCode || '-') + ' | Customer: ' + (repBtn.dataset.repCust || '-') + ' | Amount: Rs ' + (repBtn.dataset.repCost || '0');
+        body.prepend(banner);
+      }
+      if (modal) modal.style.display = 'block';
+      if (typeof window.print === 'function') window.print();
+    }
+  });
+
+  window.addEventListener('u3s:auth-ready', () => {
+    loadedOnce = false;
+    hydrateCustomersAndCustom();
+    loadWorkshopAndRepairs(true);
+  });
+
+  setInterval(() => {
+    if (getToken() && !loadedOnce) {
+      hydrateCustomersAndCustom();
+      loadWorkshopAndRepairs(false);
+    }
+  }, 1500);
+})();
+/* U3S_CLEAN_RUNTIME_END */
+
+/* U3S_MODAL_PRO_JS_START */
+(function u3sModalProJs() {
+  const byId = (id) => document.getElementById(id);
+
+  function closeBillModal() {
+    const modal = byId('billModal');
+    if (!modal) return;
+    modal.classList.remove('is-open');
+    modal.style.display = 'none';
+    const slot = byId('u3sModalReceiptSlot');
+    if (slot) slot.innerHTML = '';
+  }
+
+  function ensureSingleBox(modal) {
+    // Hide any legacy/duplicate children so only .u3s-modal-box renders
+    [...modal.children].forEach((ch) => {
+      if (!ch.classList || !ch.classList.contains('u3s-modal-box')) {
+        ch.setAttribute('data-u3s-legacy', '1');
+        ch.style.setProperty('display', 'none', 'important');
+      }
+    });
+
+    let box = modal.querySelector('.u3s-modal-box');
+    if (box) return box;
+
+    box = document.createElement('div');
+    box.className = 'u3s-modal-box';
+
+    const top = document.createElement('div');
+    top.className = 'u3s-modal-top';
+    top.innerHTML = '<strong>Invoice &amp; Repair Receipt</strong>';
+
+    const xBtn = document.createElement('button');
+    xBtn.type = 'button';
+    xBtn.className = 'u3s-modal-close-x';
+    xBtn.setAttribute('aria-label', 'Close modal');
+    xBtn.textContent = '?';
+    xBtn.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); closeBillModal(); });
+    top.appendChild(xBtn);
+
+    const slot = document.createElement('div');
+    slot.id = 'u3sModalReceiptSlot';
+    slot.className = 'u3s-pro-receipt';
+
+    const footer = document.createElement('div');
+    footer.className = 'u3s-pro-footer-bar';
+
+    const credit = document.createElement('span');
+    credit.style.fontSize = '12px';
+    credit.style.opacity = '0.78';
+    credit.textContent = 'Designed & Developed by U3S Business Solutions';
+
+    const actions = document.createElement('div');
+    actions.className = 'u3s-pro-actions';
+
+    const fmtSel = document.createElement('select');
+    fmtSel.id = 'u3sPrintFormatSel';
+    fmtSel.setAttribute('aria-label', 'Print Format');
+    fmtSel.innerHTML = '<option value="A4">A4</option><option value="A5">A5</option><option value="90MM">90mm Thermal</option>';
+
+    const printBtn = document.createElement('button');
+    printBtn.type = 'button';
+    printBtn.className = 'btn';
+    printBtn.textContent = 'Print Bill';
+    printBtn.addEventListener('click', () => window.print());
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'btn';
+    closeBtn.textContent = 'Close';
+    closeBtn.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); closeBillModal(); });
+
+    actions.append(fmtSel, printBtn, closeBtn);
+    footer.append(credit, actions);
+    box.append(top, slot, footer);
+    modal.appendChild(box);
+    return box;
+  }
+
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!t) return;
+
+    const repBtn = t.closest ? t.closest('.u3s-repair-bill-btn') : null;
+    if (repBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const modal = byId('billModal');
+      if (!modal) return;
+      const box = ensureSingleBox(modal);
+      const slot = box.querySelector('#u3sModalReceiptSlot');
+      const shopSel = byId('shopSelect') || byId('activeShopSelect');
+      const shopName = shopSel && shopSel.selectedOptions && shopSel.selectedOptions[0]
+        ? shopSel.selectedOptions[0].textContent.trim()
+        : 'Image Jewellery & Opticals';
+
+      slot.innerHTML =
+        '<div class="u3s-pro-receipt-head">' +
+          '<div><h3 style="margin:0;font-size:18px;">REPAIR JOB RECEIPT</h3><div style="font-size:12px;opacity:0.75;">Odisha, India Jurisdiction</div></div>' +
+          '<div style="text-align:right;font-weight:600;">' + shopName + '</div>' +
+        '</div>' +
+        '<div class="u3s-pro-grid">' +
+          '<div class="u3s-pro-kv"><small>Ticket No</small><strong>' + (repBtn.dataset.repCode || '-') + '</strong></div>' +
+          '<div class="u3s-pro-kv"><small>Customer</small><strong>' + (repBtn.dataset.repCust || '-') + '</strong></div>' +
+          '<div class="u3s-pro-kv"><small>Estimated / Bill Amount</small><strong>Rs ' + (repBtn.dataset.repCost || '0') + '</strong></div>' +
+          '<div class="u3s-pro-kv"><small>Status</small><strong>Active Job Ticket</strong></div>' +
+        '</div>' +
+        '<div style="font-size:12px;opacity:0.8;">Terms: Retain this receipt for workshop handover and warranty verification.</div>';
+
+      modal.style.display = 'flex';
+      modal.classList.add('is-open');
+      return;
+    }
+
+    const modal = byId('billModal');
+    if (modal && modal.classList.contains('is-open')) {
+      const closeHit = t === modal || (t.closest && t.closest('.u3s-modal-close-x, [data-close-modal], .modal-close, #closeBillModalBtn'));
+      if (closeHit || (t.tagName === 'BUTTON' && /^close$/i.test((t.textContent || '').trim()) && modal.contains(t))) {
+        e.preventDefault();
+        closeBillModal();
+      }
+    }
+  }, true);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeBillModal();
+  });
+
+  // System-wide button & modal check helper (console-callable)
+  window.u3sAuditButtons = function u3sAuditButtons() {
+    const btns = [...document.querySelectorAll('button, [role="button"]')];
+    const dead = btns.filter((b) => {
+      const r = b.getBoundingClientRect();
+      const hidden = r.width === 0 || r.height === 0;
+      const noHandler = !b.onclick && !b.getAttribute('onclick') && b.type !== 'submit';
+      return !hidden && noHandler && !b.dataset.u3sBound;
+    });
+    return { total: btns.length, potentiallyUnbound: dead.map((b) => (b.textContent || b.id || 'btn').trim()) };
+  };
+})();
+/* U3S_MODAL_PRO_JS_END */
+
+/* U3S_SHARE_BUTTONS_START */
+(function u3sModalShareButtons() {
+  const byId = (id) => document.getElementById(id);
+
+  function buildShareText(modal) {
+    const slot = modal && modal.querySelector('#u3sModalReceiptSlot');
+    const raw = slot ? (slot.innerText || '').replace(/s+/g, ' ').trim() : '';
+    const shopSel = byId('shopSelect') || byId('activeShopSelect');
+    const shopName = shopSel && shopSel.selectedOptions && shopSel.selectedOptions[0]
+      ? shopSel.selectedOptions[0].textContent.trim()
+      : 'Image Jewellery & Opticals';
+    return shopName + ' - ' + (raw || 'Invoice / Repair Receipt') + ' (Odisha, India)';
+  }
+
+  function ensureShareButtons() {
+    const modal = byId('billModal');
+    const actions = modal && modal.querySelector('.u3s-pro-actions');
+    if (!modal || !actions) return;
+
+    if (!actions.querySelector('#u3sShareWhatsAppBtn')) {
+      const waBtn = document.createElement('button');
+      waBtn.type = 'button';
+      waBtn.id = 'u3sShareWhatsAppBtn';
+      waBtn.className = 'btn';
+      waBtn.textContent = 'Share WhatsApp';
+      waBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        const text = encodeURIComponent(buildShareText(modal));
+        window.open('https://wa.me/?text=' + text, '_blank', 'noopener,noreferrer');
+      });
+      actions.insertBefore(waBtn, actions.lastElementChild || null);
+    }
+
+    if (!actions.querySelector('#u3sShareEmailBtn')) {
+      const mailBtn = document.createElement('button');
+      mailBtn.type = 'button';
+      mailBtn.id = 'u3sShareEmailBtn';
+      mailBtn.className = 'btn';
+      mailBtn.textContent = 'Share Email';
+      mailBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        const bodyText = buildShareText(modal);
+        const subject = encodeURIComponent('Receipt - ' + (bodyText.split(' - ')[0] || 'U3S ERP'));
+        const body = encodeURIComponent(bodyText);
+        window.location.href = 'mailto:?subject=' + subject + '&body=' + body;
+      });
+      actions.insertBefore(mailBtn, actions.lastElementChild || null);
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    if (e.target && e.target.closest && e.target.closest('.u3s-repair-bill-btn, [data-open-bill], .open-bill-btn')) {
+      setTimeout(ensureShareButtons, 60);
+    }
+  }, true);
+
+  setTimeout(ensureShareButtons, 800);
+})();
+/* U3S_SHARE_BUTTONS_END */
+
+/* U3S_WS_WA_SHARE_START */
+(function u3sWorkshopWhatsAppShare() {
+  const byId = (id) => document.getElementById(id);
+
+  document.addEventListener('change', (e) => {
+    const sel = e.target && e.target.matches ? (e.target.matches('select[data-u3s-job-id]') ? e.target : null) : null;
+    if (!sel) return;
+    const row = sel.closest('tr');
+    if (!row) return;
+    const stageCell = row.children[2];
+    if (stageCell) stageCell.textContent = sel.value;
+    const btn = row.querySelector('.u3s-ws-wa-btn');
+    if (btn) btn.dataset.stage = sel.value;
+  });
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('.u3s-ws-wa-btn') : null;
+    if (!btn) return;
+    e.preventDefault();
+    const shopSel = byId('shopSelect') || byId('activeShopSelect');
+    const shopName = shopSel && shopSel.selectedOptions && shopSel.selectedOptions[0]
+      ? shopSel.selectedOptions[0].textContent.trim()
+      : 'Image Jewellery & Opticals';
+    const inv = btn.dataset.inv || '-';
+    const cust = btn.dataset.cust || 'Customer';
+    const stage = btn.dataset.stage || 'UPDATED';
+    const rawPhone = String(btn.dataset.phone || '').replace(/\D/g, '');
+    const phone = rawPhone.length === 10 ? '91' + rawPhone : rawPhone;
+    const msg =
+      'Hello ' + cust + ',\n' +
+      'Your order/workshop job status at *' + shopName + '*:\n' +
+      'Invoice: ' + inv + '\n' +
+      'Current Stage: *' + stage + '*\n' +
+      'Thank you!';
+    const url = (phone ? 'https://wa.me/' + phone : 'https://wa.me/') + '?text=' + encodeURIComponent(msg);
+    window.open(url, '_blank', 'noopener,noreferrer');
+  });
+})();
+/* U3S_WS_WA_SHARE_END */
