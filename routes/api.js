@@ -1,3 +1,114 @@
+
+/* U3S_ORDER_EXT_HELPER_START */
+async function u3sGetTableColumns(client, tableName) {
+  const r = await client.query(
+    "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1",
+    [tableName]
+  );
+  return new Set(r.rows.map((x) => x.column_name));
+}
+
+async function u3sPersistOrderExtensions(client, orderId, body, items) {
+  if (!orderId || !body) return;
+  const orderCols = await u3sGetTableColumns(client, 'orders');
+  const b = body || {};
+  const map = {
+    settlement_type: b.settlement_type || 'FULL',
+    discount_mode: b.discount_mode || 'INR',
+    discount_value: Number(b.discount_value ?? b.discount_amount ?? 0),
+    discount_amount: Number(b.discount_amount ?? 0),
+    discount_reason: b.discount_reason || null,
+    discount_approved_by: b.discount_approved_by || null,
+    old_exchange_amount: Number(b.old_exchange_amount ?? 0),
+    exchange_purity: b.exchange_purity || null,
+    exchange_weight_g: b.exchange_weight_g !== '' && b.exchange_weight_g != null ? Number(b.exchange_weight_g) : null,
+    exchange_deduction_pct: Number(b.exchange_deduction_pct ?? 0),
+    dav_advance_amount: Number(b.dav_advance_amount ?? 0),
+    dav_receipt_no: b.dav_receipt_no || null,
+    credit_due_date: b.credit_due_date || null,
+    cash_tendered: Number(b.cash_tendered ?? 0),
+    change_returned: Number(b.change_returned ?? 0),
+    split_cash_amount: Number(b.split_cash_amount ?? 0),
+    split_digital_amount: Number(b.split_digital_amount ?? 0),
+    split_digital_mode: b.split_digital_mode || null,
+    due_reminder_date: b.due_reminder_date || null,
+    print_format: b.print_format || 'A4',
+    print_orientation: b.print_orientation || 'portrait'
+  };
+  const sets = [];
+  const params = [];
+  for (const [col, val] of Object.entries(map)) {
+    if (!orderCols.has(col)) continue;
+    params.push(val);
+    sets.push(col + ' = $' + params.length);
+  }
+  if (orderCols.has('updated_at')) sets.push('updated_at = now()');
+  if (sets.length) {
+    params.push(orderId);
+    await client.query('UPDATE public.orders SET ' + sets.join(', ') + ' WHERE id = $' + params.length, params);
+  }
+
+  if (Array.isArray(items) && items.length) {
+    const itemCols = await u3sGetTableColumns(client, 'order_items');
+    const existing = await client.query('SELECT id FROM public.order_items WHERE order_id = $1 ORDER BY id ASC', [orderId]);
+    for (let i = 0; i < Math.min(items.length, existing.rows.length); i++) {
+      const it = items[i] || {};
+      const rowId = existing.rows[i].id;
+      const iMap = {
+        serial_no: it.serial_no || it.sku_barcode || null,
+        metal_type: it.metal_type || null,
+        purity_karat: it.purity_karat || null,
+        huid_code: it.huid_code || null,
+        gross_weight_g: it.gross_weight_g != null && it.gross_weight_g !== '' ? Number(it.gross_weight_g) : null,
+        stone_weight_g: it.stone_weight_g != null && it.stone_weight_g !== '' ? Number(it.stone_weight_g) : null,
+        net_weight_g: it.net_weight_g != null && it.net_weight_g !== '' ? Number(it.net_weight_g) : null,
+        making_charge: Number(it.making_charge ?? 0),
+        va_percent: Number(it.va_percent ?? 0),
+        rx_re_sph: it.rx_re_sph || null,
+        rx_re_cyl: it.rx_re_cyl || null,
+        rx_re_axis: it.rx_re_axis || null,
+        rx_re_add: it.rx_re_add || null,
+        rx_le_sph: it.rx_le_sph || null,
+        rx_le_cyl: it.rx_le_cyl || null,
+        rx_le_axis: it.rx_le_axis || null,
+        rx_le_add: it.rx_le_add || null,
+        rx_pd: it.rx_pd || null,
+        lens_coating: it.lens_coating || null
+      };
+      const iSets = [];
+      const iParams = [];
+      for (const [col, val] of Object.entries(iMap)) {
+        if (!itemCols.has(col)) continue;
+        iParams.push(val);
+        iSets.push(col + ' = $' + iParams.length);
+      }
+      if (iSets.length) {
+        iParams.push(rowId);
+        await client.query('UPDATE public.order_items SET ' + iSets.join(', ') + ' WHERE id = $' + iParams.length, iParams);
+      }
+    }
+  }
+
+  const advAmt = Number(b.dav_advance_amount ?? 0);
+  if (advAmt > 0 && b.shop_id) {
+    await client.query(
+      'INSERT INTO public.order_advances (shop_id, order_id, customer_id, advance_type, receipt_no, amount, payment_mode, notes, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [
+        b.shop_id,
+        orderId,
+        b.customer_id || null,
+        b.settlement_type === 'DAV' ? 'DAV' : 'ADVANCE',
+        b.dav_receipt_no || null,
+        advAmt,
+        b.payment_mode || 'CASH',
+        b.discount_reason || null,
+        (reqUser && reqUser.username) || 'system'
+      ]
+    ).catch(() => {});
+  }
+}
+/* U3S_ORDER_EXT_HELPER_END */
+
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');

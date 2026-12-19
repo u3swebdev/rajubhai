@@ -603,3 +603,266 @@ body.erp-logged-out .erp-footer {
   #billModal[data-print-fmt="A5"] #billPaper { width: 100% !important; max-width: 100% !important; padding: 6mm !important; }
   #billModal[data-print-fmt="A4"] #billPaper { width: 100% !important; max-width: 100% !important; padding: 8mm !important; }
 }
+
+/* U3S_PRO_INVOICE_START */
+.u3s-inv-card {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 20px 24px;
+  font-family: "Segoe UI", Arial, sans-serif;
+  box-sizing: border-box;
+}
+.u3s-inv-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 2px solid #0f172a;
+}
+.u3s-inv-brand { font-size: 20px; font-weight: 800; letter-spacing: 0.4px; color: #0f172a; margin: 0; }
+.u3s-inv-tagline { font-size: 12px; color: #475569; margin-top: 2px; }
+.u3s-inv-meta-box { text-align: right; font-size: 12px; line-height: 1.5; min-width: 190px; }
+.u3s-inv-badge {
+  display: inline-block;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  padding: 3px 10px;
+  border-radius: 4px;
+  margin-bottom: 6px;
+}
+.u3s-inv-party {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 12.5px;
+}
+.u3s-inv-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 12px;
+  font-size: 12px;
+  table-layout: fixed;
+}
+.u3s-inv-table th {
+  background: #0f172a;
+  color: #ffffff;
+  padding: 8px 10px;
+  font-weight: 600;
+  text-align: left;
+}
+.u3s-inv-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #e2e8f0;
+  word-wrap: break-word;
+}
+.u3s-inv-table th.num, .u3s-inv-table td.num { text-align: right; }
+.u3s-inv-bottom {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 18px;
+  margin-top: 14px;
+  align-items: start;
+}
+.u3s-inv-bank {
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  background: #f8fafc;
+}
+.u3s-inv-totals {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 12px;
+}
+.u3s-inv-tot-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+}
+.u3s-inv-tot-row.grand {
+  margin-top: 6px;
+  padding-top: 7px;
+  border-top: 2px solid #0f172a;
+  font-size: 14px;
+  font-weight: 800;
+}
+.u3s-inv-sign {
+  margin-top: 14px;
+  display: flex;
+  justify-content: flex-end;
+}
+.u3s-inv-sign-box {
+  width: 240px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 10px 12px;
+  text-align: center;
+  font-size: 11.5px;
+}
+.u3s-inv-sign-line { margin-top: 28px; border-top: 1px dashed #64748b; padding-top: 4px; color: #475569; }
+
+#billModal[data-print-fmt="90MM"] .u3s-inv-card { width: 84mm; max-width: 84mm; padding: 10px; }
+#billModal[data-print-fmt="90MM"] .u3s-inv-top,
+#billModal[data-print-fmt="90MM"] .u3s-inv-party,
+#billModal[data-print-fmt="90MM"] .u3s-inv-bottom { grid-template-columns: 1fr; display: block; }
+#billModal[data-print-fmt="90MM"] .u3s-inv-meta-box { text-align: left; margin-top: 6px; }
+
+@media print {
+  @page { margin: 8mm; }
+  html, body {
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    background: #ffffff !important;
+  }
+  #appShell, #loginView, #scanModal, #waModal, #detailDrawerBackdrop, .toast, .modal-toolbar, .modal-actions, button, select {
+    display: none !important;
+  }
+  #billModal, #billModal.open {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  #billPaper {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+  .u3s-inv-card { border: 1px solid #94a3b8 !important; break-inside: avoid !important; page-break-inside: avoid !important; }
+}
+/* U3S_PRO_INVOICE_END */
+
+
+/* U3S_UI_POLISH_START */
+.u3s-inv-table th, .u3s-inv-table td { white-space: nowrap; }
+.u3s-inv-table td:first-child, .u3s-inv-table th:first-child { white-space: normal; }
+#billSettlementType { margin-top: 4px; }
+/* U3S_UI_POLISH_END */
+
+/* U3S_COMPACT_ERP_UI_START */
+#billModal:not(.open):not([style*="display: block"]):not([style*="display: flex"]) {
+  display: none !important;
+}
+
+#billModal.open,
+#billModal[style*="display: block"],
+#billModal[style*="display: flex"] {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 9999 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  padding: 14px 16px 32px !important;
+  gap: 10px !important;
+  background: rgba(15, 23, 42, 0.72) !important;
+}
+
+#u3sModalBar,
+.u3s-modal-bar {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 40 !important;
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  width: auto !important;
+  max-width: calc(100vw - 32px) !important;
+  padding: 8px 12px !important;
+  border-radius: 10px !important;
+  background: #0f172a !important;
+  border: 1px solid rgba(148, 163, 184, 0.35) !important;
+  flex-shrink: 0 !important;
+}
+
+#u3sModalBar > select,
+#u3sModalBar > button,
+#modalFormat,
+#modalOrientation,
+#printBillBtn,
+#shareWaBtn,
+#shareEmailBtn,
+#closeModalBtn {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 0 !important;
+  height: 34px !important;
+  min-height: 34px !important;
+  max-height: 34px !important;
+  padding: 0 12px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  line-height: 32px !important;
+  border-radius: 7px !important;
+  white-space: nowrap !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+}
+
+#printBillBtn { background: #b45309 !important; color: #fff !important; border: 0 !important; }
+#shareWaBtn, #shareEmailBtn { background: #92400e !important; color: #fff !important; border: 0 !important; }
+#closeModalBtn { background: #f8fafc !important; color: #0f172a !important; border: 1px solid #cbd5e1 !important; }
+
+#billModal .u3s-inv-card,
+#billModal .invoice-sheet,
+#billModal .bill-preview-card,
+#billModal > .modal-content,
+#billModal > div:not(#u3sModalBar) {
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  width: min(780px, 100%) !important;
+  min-height: 320px !important;
+  background: #fff !important;
+  color: #0f172a !important;
+  border-radius: 10px !important;
+  padding: 18px 22px !important;
+  box-sizing: border-box !important;
+  flex-shrink: 0 !important;
+}
+
+#billModal[data-print-fmt="90MM"] > div:not(#u3sModalBar) {
+  width: 90mm !important;
+  max-width: 90mm !important;
+  padding: 8px 10px !important;
+}
+
+@media print {
+  @page { margin: 8mm; }
+  body > *:not(#billModal) { display: none !important; }
+  #billModal { position: static !important; display: block !important; background: #fff !important; padding: 0 !important; }
+  #u3sModalBar { display: none !important; }
+}
+/* U3S_COMPACT_ERP_UI_END */

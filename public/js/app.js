@@ -72,7 +72,7 @@ function logout() {
   location.reload();
 }
 
-const themeBtn = $('themeBtn') || $('themeToggleBtn');
+const themeBtn = $('themeBtn') || $('themeBtn');
 if (themeBtn) {
   themeBtn.onclick = () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -1208,6 +1208,638 @@ document.addEventListener('DOMContentLoaded', () => {
     wrapped._u3sOrientWrapped = true;
     window.print = wrapped;
   }
+/* U3S_PRO_INVOICE_JS_START */
+(function u3sUpgradeInvoiceAndPrint() {
+  let lock = false;
+  const nativePrint = HTMLElement.prototype.click;
+  window.print = function singleShotPrint() {
+    if (lock) return;
+    lock = true;
+    try {
+      const modal = document.getElementById('billModal');
+      const fmtSel = document.getElementById('modalFormat');
+      const orientSel = document.getElementById('modalOrientation');
+      const rawFmt = (fmtSel && fmtSel.value) || 'A4';
+      const fmt = /90/i.test(rawFmt) ? '90MM' : (/A5/i.test(rawFmt) ? 'A5' : 'A4');
+      const orient = (orientSel && orientSel.value) || 'portrait';
+      if (modal) {
+        modal.setAttribute('data-print-fmt', fmt);
+        modal.setAttribute('data-print-orient', orient);
+      }
+      let st = document.getElementById('u3sPrintPageStyle');
+      if (!st) {
+        st = document.createElement('style');
+        st.id = 'u3sPrintPageStyle';
+        document.head.appendChild(st);
+      }
+      st.textContent = '@media print { @page { size: ' + (fmt === '90MM' ? '90mm auto' : fmt + ' ' + orient) + '; margin: 8mm; } }';
+      return window.print();
+    } finally {
+      setTimeout(() => { lock = false; }, 900);
+    }
+  };
 
-  applyPageRule();
+  const prevOpen = window.openBill;
+  if (typeof prevOpen === 'function' && !prevOpen._u3sPro) {
+    window.openBill = async function proOpenBill(id) {
+      try {
+        const sRes = await api('/shops');
+        const list = Array.isArray(sRes) ? sRes : (Array.isArray(sRes && sRes.shops) ? sRes.shops : null);
+        if (list && list.length) shops = list;
+      } catch (_) {}
+
+      await prevOpen(id);
+
+      const paper = document.getElementById('billPaper');
+      if (!paper || !activeBill || !activeBill.order) return;
+
+      const o = activeBill.order;
+      const items = Array.isArray(activeBill.items) ? activeBill.items : [];
+      const shop = (Array.isArray(shops) ? shops.find((s) => String(s.id) === String(o.shop_id)) : null) || {};
+
+      const shopName = shop.shop_name || o.shop_name || 'U3S Business';
+      const tagline = shop.tagline || o.tagline || '';
+      const gst = shop.gstin || shop.gst_number || o.shop_gst || o.gstin || '-';
+      const phone = shop.phone || o.shop_phone || '';
+      const addr = shop.address || o.shop_address || '';
+      const invNo = String(o.invoice_no || '').replace(/([A-Za-z]+)--+/g, '$1-').replace(/s*-s*-+/g, '-');
+      const dt = o.created_at ? new Date(o.created_at).toLocaleDateString('en-IN') : new Date().toLocaleDateString('en-IN');
+
+      const rowsHtml = items.length ? items.map((it) => {
+        const qty = Number(it.qty || 1);
+        const rate = Number(it.unit_price || it.rate || 0);
+        const gstPct = Number(it.gst_percent || 0);
+        const total = Number(it.line_total || (qty * rate * (1 + gstPct / 100)));
+        return '<tr>' +
+          '<td><b>' + (it.item_name || it.name || 'Item') + '</b></td>' +
+          '<td>' + (it.hsn_code || '-') + '</td>' +
+          '<td class="num">' + qty.toFixed(2) + '</td>' +
+          '<td class="num">' + rate.toFixed(2) + '</td>' +
+          '<td class="num">' + gstPct.toFixed(2) + '%</td>' +
+          '<td class="num"><b>' + total.toFixed(2) + '</b></td>' +
+        '</tr>';
+      }).join('') : '<tr><td colspan="6" style="text-align:center;color:#64748b;">No items</td></tr>';
+
+      const fmtMoney = (n) => 'Rs ' + Number(n || 0).toFixed(2);
+
+      paper.innerHTML =
+        '<div class="u3s-inv-card">' +
+          '<div class="u3s-inv-top">' +
+            '<div>' +
+              '<h2 class="u3s-inv-brand">' + shopName + '</h2>' +
+              (tagline ? '<div class="u3s-inv-tagline">' + tagline + '</div>' : '') +
+              '<div class="u3s-inv-tagline">GSTIN: ' + gst + (phone ? ' | Tel: ' + phone : '') + '</div>' +
+              (addr ? '<div class="u3s-inv-tagline">' + addr + '</div>' : '') +
+            '</div>' +
+            '<div class="u3s-inv-meta-box">' +
+              '<div class="u3s-inv-badge">TAX INVOICE</div>' +
+              '<div><b>No:</b> ' + invNo + '</div>' +
+              '<div><b>Date:</b> ' + dt + '</div>' +
+              '<div><b>Mode:</b> ' + (o.payment_mode || 'CASH') + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="u3s-inv-party">' +
+            '<div><b>Billed To:</b> ' + (o.customer_name || 'Walk-in Customer') + (o.customer_phone ? ' (' + o.customer_phone + ')' : '') + '</div>' +
+            '<div style="text-align:right;"><b>Place of Supply:</b> Odisha, India (21)</div>' +
+          '</div>' +
+          '<table class="u3s-inv-table">' +
+            '<thead><tr>' +
+              '<th style="width:36%;">Item Description</th>' +
+              '<th style="width:11%;">HSN</th>' +
+              '<th class="num" style="width:10%;">Qty</th>' +
+              '<th class="num" style="width:14%;">Rate</th>' +
+              '<th class="num" style="width:11%;">GST%</th>' +
+              '<th class="num" style="width:18%;">Total</th>' +
+            '</tr></thead>' +
+            '<tbody>' + rowsHtml + '</tbody>' +
+          '</table>' +
+          '<div class="u3s-inv-bottom">' +
+            '<div class="u3s-inv-bank">' +
+              '<b>Bank & UPI Payment Details</b><br/>' +
+              'UPI ID: pay-u3s@okaxis<br/>' +
+              'Jurisdiction: Odisha, India<br/>' +
+              'Goods once sold under GST norms are subject to Odisha jurisdiction.' +
+            '</div>' +
+            '<div class="u3s-inv-totals">' +
+              '<div class="u3s-inv-tot-row"><span>CGST</span><span>' + fmtMoney(o.cgst_amount) + '</span></div>' +
+              '<div class="u3s-inv-tot-row"><span>SGST</span><span>' + fmtMoney(o.sgst_amount) + '</span></div>' +
+              '<div class="u3s-inv-tot-row"><span>Discount</span><span>' + fmtMoney(o.discount_amount) + '</span></div>' +
+              '<div class="u3s-inv-tot-row"><span>Old Exchange</span><span>' + fmtMoney(o.old_exchange_amount) + '</span></div>' +
+              '<div class="u3s-inv-tot-row grand"><span>Grand Total</span><span>' + fmtMoney(o.grand_total) + '</span></div>' +
+              '<div class="u3s-inv-tot-row"><span>Paid</span><span>' + fmtMoney(o.paid_amount) + '</span></div>' +
+              '<div class="u3s-inv-tot-row"><span>Balance Due</span><b>' + fmtMoney(o.due_amount) + '</b></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="u3s-inv-sign">' +
+            '<div class="u3s-inv-sign-box">' +
+              '<b>For ' + shopName + '</b>' +
+              '<div class="u3s-inv-sign-line">Authorised Signatory / Seal</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+    };
+    window.openBill._u3sPro = true;
+  }
 })();
+/* U3S_PRO_INVOICE_JS_END */
+
+
+/* U3S_SERIAL_PRICE_AND_TAGLINE_START */
+(function u3sWireSerialSearchAndTagline() {
+  const g = (id) => document.getElementById(id);
+  const pick = g('pickProduct');
+  const serialInput = g('serialSearchInput');
+  const priceInput = g('itemPrice');
+  const addBtn = g('addItemBtn');
+
+  function findProductByIdOrSerial(query) {
+    if (!Array.isArray(products) || !products.length) return null;
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return null;
+    return products.find((p) =>
+      String(p.id || '').toLowerCase() === q ||
+      String(p.sku_barcode || p.serial_no || p.barcode || '').toLowerCase() === q
+    ) || products.find((p) =>
+      String(p.sku_barcode || p.serial_no || p.barcode || '').toLowerCase().includes(q) ||
+      String(p.name || '').toLowerCase().includes(q)
+    ) || null;
+  }
+
+  function syncPriceFromSelected() {
+    if (!pick || !priceInput) return;
+    const prod = Array.isArray(products) ? products.find((p) => String(p.id) === String(pick.value)) : null;
+    if (prod) {
+      const val = Number(prod.sale_price ?? prod.price ?? prod.rate ?? 0);
+      priceInput.value = val ? val.toFixed(2) : '';
+    }
+  }
+
+  if (pick && !pick.dataset.u3sPriceBound) {
+    pick.dataset.u3sPriceBound = '1';
+    pick.addEventListener('change', () => {
+      syncPriceFromSelected();
+      const prod = Array.isArray(products) ? products.find((p) => String(p.id) === String(pick.value)) : null;
+      if (serialInput && prod) serialInput.value = prod.sku_barcode || prod.serial_no || '';
+    });
+  }
+
+  if (serialInput && !serialInput.dataset.u3sSerialBound) {
+    serialInput.dataset.u3sSerialBound = '1';
+    const runMatch = () => {
+      const match = findProductByIdOrSerial(serialInput.value);
+      if (!match) return;
+      if (pick) {
+        const opt = Array.from(pick.options).find((o) => String(o.value) === String(match.id));
+        if (opt) pick.value = match.id;
+      }
+      if (priceInput) {
+        const val = Number(match.sale_price ?? match.price ?? match.rate ?? 0);
+        priceInput.value = val ? val.toFixed(2) : '';
+      }
+    };
+    serialInput.addEventListener('input', runMatch);
+    serialInput.addEventListener('change', runMatch);
+  }
+
+  if (addBtn && !addBtn.dataset.u3sPriceAdd) {
+    addBtn.dataset.u3sPriceAdd = '1';
+    addBtn.addEventListener('click', () => {
+      setTimeout(() => {
+        if (!Array.isArray(billItems) || !billItems.length || !priceInput) return;
+        const enteredPrice = Number(priceInput.value);
+        if (!Number.isNaN(enteredPrice) && enteredPrice > 0) {
+          billItems[billItems.length - 1].unit_price = enteredPrice;
+        }
+      }, 0);
+    }, true);
+  }
+
+  // Guard Optical tagline leak on invoice header
+  const prevOpen = window.openBill;
+  if (typeof prevOpen === 'function' && !prevOpen._u3sTaglineGuard) {
+    window.openBill = async function guardedTaglineOpenBill(id) {
+      await prevOpen(id);
+      const paper = document.getElementById('billPaper');
+      if (!paper || !activeBill || !activeBill.order) return;
+      const o = activeBill.order;
+      const shop = (Array.isArray(shops) ? shops.find((s) => String(s.id) === String(o.shop_id)) : null) || {};
+      const isOptical = /OPT/i.test(String(shop.shop_code || o.shop_code || o.shop_name || ''));
+      const lines = paper.querySelectorAll('.u3s-inv-tagline');
+      if (isOptical && lines.length && /silver|gold-plated|ornament/i.test(lines[0].textContent || '')) {
+        lines[0].textContent = 'Precision Eyewear, Lenses & Eye Care';
+      }
+    };
+    window.openBill._u3sTaglineGuard = true;
+  }
+})();
+/* U3S_SERIAL_PRICE_AND_TAGLINE_END */
+
+
+/* U3S_BILL_CALC_SETTLEMENT_START */
+(function u3sWireSettlementCalc() {
+  const g = (id) => document.getElementById(id);
+  const fmt = (n) => 'Rs ' + Math.max(0, Number(n || 0)).toFixed(2);
+
+  function computeBillMath() {
+    const items = Array.isArray(billItems) ? billItems : [];
+    const gross = items.reduce((sum, it) => {
+      const qty = Number(it.qty || 1);
+      const price = Number(it.unit_price || it.rate || 0);
+      const gst = Number(it.gst_percent || 0);
+      const making = Number(it.making_charge || 0);
+      return sum + (qty * price + making) * (1 + gst / 100);
+    }, 0);
+
+    const disc = Number((g('billDisc') && g('billDisc').value) || 0);
+    const exch = Number((g('billExch') && g('billExch').value) || 0);
+    const netPayable = Math.max(0, gross - disc - exch);
+
+    const settle = (g('billSettlementType') && g('billSettlementType').value) || 'FULL';
+    const paidInput = g('billPaid');
+    const cashTendered = Number((g('billCashTendered') && g('billCashTendered').value) || 0);
+
+    if (paidInput && document.activeElement !== paidInput) {
+      if (settle === 'FULL') paidInput.value = netPayable.toFixed(2);
+      else if (settle === 'CREDIT') paidInput.value = '0';
+    }
+
+    const paid = Number((paidInput && paidInput.value) || 0);
+    const changeReturn = cashTendered > paid ? cashTendered - paid : 0;
+    const due = Math.max(0, netPayable - paid);
+
+    if (g('calcNet')) g('calcNet').textContent = fmt(netPayable);
+    if (g('calcChange')) g('calcChange').textContent = fmt(changeReturn);
+    if (g('calcDue')) g('calcDue').textContent = fmt(due);
+  }
+
+  ['billDisc', 'billExch', 'billPaid', 'billCashTendered', 'billSettlementType', 'addItemBtn'].forEach((id) => {
+    const el = g(id);
+    if (!el || el.dataset.u3sCalcBound) return;
+    el.dataset.u3sCalcBound = '1';
+    el.addEventListener('input', computeBillMath);
+    el.addEventListener('change', computeBillMath);
+    el.addEventListener('click', () => setTimeout(computeBillMath, 20));
+  });
+
+  setInterval(computeBillMath, 600);
+})();
+/* U3S_BILL_CALC_SETTLEMENT_END */
+
+/* U3S_COMPLETE_BILLING_SUITE_START */
+(function u3sCompleteBillingSuite() {
+  const g = (id) => document.getElementById(id);
+  const v = (id, fb = '') => {
+    const el = g(id);
+    return el ? String(el.value || '').trim() : fb;
+  };
+  const n = (id) => {
+    const x = Number(v(id, '0'));
+    return Number.isFinite(x) ? x : 0;
+  };
+  const fmt = (x) => 'Rs ' + Math.max(0, Number(x || 0)).toFixed(2);
+
+  function computeSuiteTotals() {
+    const items = Array.isArray(window.billItems) ? window.billItems : [];
+    const gross = items.reduce((acc, it) => {
+      const qty = Number(it.qty || 1);
+      const price = Number(it.unit_price || it.rate || 0);
+      const making = Number(it.making_charge || 0);
+      const gst = Number(it.gst_percent || 0);
+      return acc + (qty * price + making) * (1 + gst / 100);
+    }, 0);
+
+    const mode = v('billDiscMode', 'INR');
+    const rawVal = n('billDiscVal');
+    const discAmt = mode === 'PCT' ? (gross * rawVal) / 100 : rawVal;
+
+    const activeShopId = typeof getShopId === 'function' ? getShopId() : '';
+    const shopList = Array.isArray(window.shops) ? window.shops : [];
+    const shop = shopList.find((s) => String(s.id) === String(activeShopId)) || {};
+    const maxPct = Number(shop.max_discount_pct || 15);
+    if (gross > 0 && (discAmt / gross) * 100 > maxPct && g('u3sDiscAmt')) {
+      g('u3sDiscAmt').title = 'Exceeds shop default discount cap (' + maxPct + '%)';
+    }
+
+    const exch = n('billExch');
+    const dav = n('billDavAmt');
+    const netPayable = Math.max(0, gross - discAmt - exch);
+
+    const settle = v('billSettlementType', 'FULL');
+    const paidEl = g('billPaid');
+    const splitCash = n('billSplitCash');
+    const splitDig = n('billSplitDigital');
+
+    if (paidEl && document.activeElement !== paidEl) {
+      if (settle === 'FULL') paidEl.value = netPayable.toFixed(2);
+      else if (settle === 'CREDIT') paidEl.value = '0.00';
+      else if (settle === 'DAV') paidEl.value = dav.toFixed(2);
+      else if (settle === 'SPLIT') paidEl.value = (splitCash + splitDig).toFixed(2);
+    }
+
+    const paid = paidEl ? Number(paidEl.value || 0) : 0;
+    const tendered = n('billCashTendered');
+    const changeRet = tendered > paid ? tendered - paid : 0;
+    const due = Math.max(0, netPayable - paid);
+
+    if (g('billDisc')) g('billDisc').value = discAmt.toFixed(2);
+    if (g('u3sGross')) g('u3sGross').textContent = fmt(gross);
+    if (g('u3sDiscAmt')) g('u3sDiscAmt').textContent = fmt(discAmt);
+    if (g('u3sNetPay')) g('u3sNetPay').textContent = fmt(netPayable);
+    if (g('u3sChange')) g('u3sChange').textContent = fmt(changeRet);
+    if (g('u3sDue')) g('u3sDue').textContent = fmt(due);
+
+    return { gross, discAmt, netPayable, paid, tendered, changeRet, due, settle, dav };
+  }
+
+  const origFetch = window.fetch.bind(window);
+  if (!origFetch._u3sOrderPatched) {
+    const wrappedFetch = async function patchedFetch(input, init) {
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      if (init && String(init.method || 'GET').toUpperCase() === 'POST' && /\/api\/orders\/?$/.test(url) && typeof init.body === 'string') {
+        try {
+          const calc = computeSuiteTotals();
+          const payload = JSON.parse(init.body);
+          const itemExt = {
+            serial_no: v('serialSearchInput') || null,
+            metal_type: v('jwlMetalType') || null,
+            purity_karat: v('jwlPurity') || null,
+            huid_code: v('jwlHuid') || null,
+            gross_weight_g: v('jwlGrossWt') || null,
+            stone_weight_g: v('jwlStoneWt') || null,
+            net_weight_g: v('jwlNetWt') || null,
+            making_charge: n('itemMaking'),
+            va_percent: n('jwlVaPct'),
+            rx_re_sph: v('rxReSph') || null,
+            rx_re_cyl: v('rxReCyl') || null,
+            rx_re_axis: v('rxReAxis') || null,
+            rx_re_add: v('rxReAdd') || null,
+            rx_le_sph: v('rxLeSph') || null,
+            rx_le_cyl: v('rxLeCyl') || null,
+            rx_le_axis: v('rxLeAxis') || null,
+            rx_le_add: v('rxLeAdd') || null,
+            rx_pd: v('rxPd') || null,
+            lens_coating: v('rxCoating') || null
+          };
+          payload.settlement_type = calc.settle;
+          payload.discount_mode = v('billDiscMode', 'INR');
+          payload.discount_value = n('billDiscVal');
+          payload.discount_amount = Number(calc.discAmt.toFixed(2));
+          payload.discount_reason = v('billDiscReason') || null;
+          payload.exchange_purity = v('exchPurity') || null;
+          payload.exchange_deduction_pct = n('exchDedPct');
+          payload.dav_advance_amount = calc.dav;
+          payload.dav_receipt_no = v('billDavReceipt') || null;
+          payload.credit_due_date = v('billCreditDueDate') || null;
+          payload.due_reminder_date = v('billReminderDate') || null;
+          payload.cash_tendered = calc.tendered;
+          payload.change_returned = Number(calc.changeRet.toFixed(2));
+          payload.split_cash_amount = n('billSplitCash');
+          payload.split_digital_amount = n('billSplitDigital');
+          payload.print_orientation = (g('modalOrientation') && g('modalOrientation').value) || 'portrait';
+          if (Array.isArray(payload.items)) {
+            payload.items = payload.items.map((it) => Object.assign({}, itemExt, it));
+          }
+          init = Object.assign({}, init, { body: JSON.stringify(payload) });
+        } catch (_) {}
+      }
+      return origFetch(input, init);
+    };
+    wrappedFetch._u3sOrderPatched = true;
+    window.fetch = wrappedFetch;
+  }
+  ['billSettlementType', 'billDiscMode', 'billDiscVal', 'billExch', 'billDavAmt', 'billPaid', 'billCashTendered', 'billSplitCash', 'billSplitDigital', 'addItemBtn']
+    .forEach((id) => {
+      const el = g(id);
+      if (!el || el.dataset.u3sSuiteBound) return;
+      el.dataset.u3sSuiteBound = '1';
+      el.addEventListener('input', computeSuiteTotals);
+      el.addEventListener('change', computeSuiteTotals);
+      el.addEventListener('click', () => setTimeout(computeSuiteTotals, 25));
+    });
+  setInterval(computeSuiteTotals, 600);
+})();
+/* U3S_COMPLETE_BILLING_SUITE_END */
+
+
+
+/* U3S_SYSTEM_PRINT_BUTTON_AUDIT_START */
+(function u3sSystemPrintAndButtonAudit() {
+  function syncPrintPageCss() {
+    const modal = document.getElementById('billModal');
+    const fmtEl = document.getElementById('modalFormat') || document.getElementById('billFormat');
+    const oriEl = document.getElementById('modalOrientation');
+    const rawFmt = (fmtEl && fmtEl.value) || 'A4';
+    const fmt = /90/i.test(rawFmt) ? '90MM' : (/A5/i.test(rawFmt) ? 'A5' : 'A4');
+    const orient = (oriEl && oriEl.value) || 'portrait';
+
+    if (modal) {
+      modal.setAttribute('data-print-fmt', fmt);
+      modal.setAttribute('data-print-orient', orient);
+    }
+    let styleEl = document.getElementById('u3sPrintPageStyle');
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'u3sPrintPageStyle';
+      document.head.appendChild(styleEl);
+    }
+    const pageSize = fmt === '90MM' ? '90mm auto' : (fmt + ' ' + orient);
+    styleEl.textContent = '@media print { @page { size: ' + pageSize + '; margin: 8mm; } }';
+  }
+
+  window.addEventListener('beforeprint', syncPrintPageCss);
+
+  function bindModalButtons() {
+    const printBtn = document.getElementById('printBillBtn') ||
+      Array.from(document.querySelectorAll('#billModal button')).find((b) => /print bill/i.test(b.textContent || ''));
+    if (printBtn && !printBtn.dataset.u3sDirectPrint) {
+      printBtn.dataset.u3sDirectPrint = '1';
+      printBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        syncPrintPageCss();
+        setTimeout(() => {
+          try { window.print(); } catch (err) { console.error('Print failed:', err); }
+        }, 40);
+      }, true);
+    }
+
+    const closeBtn = document.getElementById('closeModalBtn') ||
+      Array.from(document.querySelectorAll('#billModal button')).find((b) => /^close$/i.test((b.textContent || '').trim()));
+    if (closeBtn && !closeBtn.dataset.u3sCloseBound) {
+      closeBtn.dataset.u3sCloseBound = '1';
+      closeBtn.addEventListener('click', () => {
+        const modal = document.getElementById('billModal');
+        if (modal) {
+          modal.classList.remove('open');
+          modal.style.display = 'none';
+        }
+      });
+    }
+  }
+
+  // Audit all visible buttons for missing handlers (logs once in console)
+  const expectedIds = [
+    'saveOrderBtn', 'addItemBtn', 'scanBillBtn', 'printBillBtn',
+    'shareWaBtn', 'shareEmailBtn', 'closeModalBtn', 'themeBtn', 'logoutBtn'
+  ];
+  const missing = expectedIds.filter((id) => !document.getElementById(id));
+  if (missing.length) {
+    console.warn('[U3S Button Audit] IDs not found in DOM:', missing.join(', '));
+  }
+
+  bindModalButtons();
+  setInterval(bindModalButtons, 800);
+})();
+/* U3S_SYSTEM_PRINT_BUTTON_AUDIT_END */
+
+
+
+/* U3S_GRID_STABILIZER_START */
+(function u3sStabilizeFormGrid() {
+  function cleanDuplicateLabels() {
+    document.querySelectorAll('span[data-u3s-lbl], span[data-lbl]').forEach((sp) => {
+      const ctrl = sp.querySelector('input, select');
+      if (ctrl && sp.parentElement) {
+        sp.replaceWith(ctrl);
+      }
+    });
+    document.querySelectorAll('#u3sBillingSuite label, .card label, form label').forEach((lbl) => {
+      const nested = lbl.querySelectorAll('label');
+      nested.forEach((nLbl) => {
+        while (nLbl.firstChild) nLbl.parentNode.insertBefore(nLbl.firstChild, nLbl);
+        nLbl.remove();
+      });
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', cleanDuplicateLabels, { once: true });
+  } else {
+    cleanDuplicateLabels();
+  }
+})();
+/* U3S_GRID_STABILIZER_END */
+
+/* U3S_AUTO_CALC_AND_PRINT_START */
+(function u3sSyncedCalcAndPrint() {
+  const byId = (id) => document.getElementById(id);
+  const num = (el) => {
+    if (!el) return 0;
+    const v = parseFloat(String(el.value || '').replace(/[^0-9.-]/g, ''));
+    return Number.isFinite(v) ? v : 0;
+  };
+  const rs = (n) => 'Rs ' + Math.max(0, Number(n || 0)).toFixed(2);
+
+  function findSummaryContainer() {
+    const direct = byId('u3sCalcSummary');
+    if (direct) return direct;
+    const suite = byId('u3sBillingSuite') || document;
+    const nodes = suite.querySelectorAll('div, p, span');
+    for (const el of nodes) {
+      if (el.children.length === 0 && /Gross:s*Rs/i.test(el.textContent || '') && /Balance Due:/i.test(el.textContent || '')) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function syncPaymentAndSettlement(sourceEl) {
+    const payMode = byId('billPayMode') || byId('paymentMode');
+    const settle = byId('billSettlementType');
+    if (!payMode || !settle) return;
+    if (sourceEl === payMode) {
+      const val = String(payMode.value || '').toLowerCase();
+      if (val.includes('split')) settle.value = 'SPLIT';
+      else if (val.includes('credit') || val.includes('udhaar')) settle.value = 'CREDIT';
+      else if (val.includes('dav')) settle.value = 'DAV';
+      else settle.value = 'FULL';
+    } else if (sourceEl === settle) {
+      const val = String(settle.value || '').toUpperCase();
+      if (val === 'SPLIT' && !/split/i.test(payMode.value)) {
+        const opt = [...payMode.options].find((o) => /split/i.test(o.value || o.text));
+        if (opt) payMode.value = opt.value;
+      }
+    }
+  }
+
+  function recalcAll() {
+    const items = Array.isArray(window.billItems) ? window.billItems : [];
+    let gross = 0;
+    if (items.length > 0) {
+      gross = items.reduce((acc, it) => {
+        const q = parseFloat(it.qty || it.quantity || 1) || 1;
+        const r = parseFloat(it.unit_price || it.rate || it.price || 0) || 0;
+        const m = parseFloat(it.making_charge || 0) || 0;
+        return acc + (q * r) + m;
+      }, 0);
+    } else {
+      const rate = num(byId('itemPrice'));
+      const qty = num(byId('itemQty')) || 1;
+      const making = num(byId('itemMaking'));
+      if (rate > 0) gross = (rate * qty) + making;
+    }
+
+    const discModeEl = byId('billDiscMode');
+    const discMode = String((discModeEl && discModeEl.value) || 'INR').toUpperCase();
+    const discVal = num(byId('billDiscVal')) || num(byId('billDisc'));
+    const discAmt = (discMode.includes('%') || discMode.includes('PCT') || discMode.includes('PERCENT'))
+      ? (gross * Math.min(100, Math.max(0, discVal))) / 100
+      : Math.max(0, discVal);
+
+    const exch = Math.max(0, num(byId('billExch')));
+    const netPayable = Math.max(0, gross - discAmt - exch);
+
+    const dav = Math.max(0, num(byId('billDavAmt')));
+    const splitCash = Math.max(0, num(byId('billSplitCash')));
+    const splitDigital = Math.max(0, num(byId('billSplitDigital')));
+    const paid = Math.max(0, num(byId('billPaid')));
+    const tendered = Math.max(0, num(byId('billCashTendered')));
+
+    const creditApplied = dav + splitCash + splitDigital + paid;
+    const effectivePaid = creditApplied > 0 ? creditApplied : tendered;
+    const changeReturn = tendered > 0
+      ? Math.max(0, (tendered + dav + splitDigital) - netPayable)
+      : Math.max(0, effectivePaid - netPayable);
+    const balanceDue = Math.max(0, netPayable - Math.max(effectivePaid, tendered > 0 ? (tendered + dav + splitDigital) : effectivePaid));
+
+    const box = findSummaryContainer();
+    if (box) {
+      box.innerHTML =
+        'Gross: <strong>' + rs(gross) + '</strong> &nbsp; ' +
+        'Discount: <strong>' + rs(discAmt) + '</strong> &nbsp; ' +
+        'Net Payable: <strong>' + rs(netPayable) + '</strong> &nbsp; ' +
+        'Change Return: <strong>' + rs(changeReturn) + '</strong> &nbsp; ' +
+        'Balance Due: <strong>' + rs(balanceDue) + '</strong>';
+    }
+  }
+
+  document.addEventListener('input', (e) => {
+    if (e.target && e.target.closest && (e.target.closest('#u3sBillingSuite') || e.target.closest('form'))) {
+      recalcAll();
+    }
+  }, true);
+
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (!t) return;
+    if (t.id === 'billPayMode' || t.id === 'billSettlementType') {
+      syncPaymentAndSettlement(t);
+    }
+    recalcAll();
+  }, true);
+
+  document.addEventListener('click', (e) => {
+    const printBtn = e.target && e.target.closest ? e.target.closest('#printBillBtn') : null;
+    if (printBtn && typeof window.print === 'function') {
+      window.print();
+      return;
+    }
+    if (e.target && e.target.closest && e.target.closest('#addItemBtn, #saveOrderBtn')) {
+      setTimeout(recalcAll, 50);
+    }
+  }, true);
+
+  recalcAll();
+})();
+/* U3S_AUTO_CALC_AND_PRINT_END */
+});
