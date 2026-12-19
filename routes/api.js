@@ -116,6 +116,7 @@ const multer = require('multer');
 const path = require('path');
 const { pool } = require('../config/db');
 const { authRequired, requireRole, SECRET } = require('../middleware/auth');
+const { handleBarcodeScan } = require('./barcode-scan');
 const { postOrderJournal, postPurchaseJournal } = require('../config/ledger');
 
 const router = express.Router();
@@ -287,6 +288,31 @@ router.post('/products', authRequired, requireRole('SUPERADMIN', 'CLIENT_OWNER')
     [d.shop_id, d.sku_barcode, d.name, d.category, d.brand, d.hsn_code, d.gst_percent || 0, d.purchase_price || 0, d.sale_price || 0, d.mrp || 0, d.gross_weight_g || null, d.net_weight_g || null, d.making_charge || 0, d.purity || null, d.stock_qty || 0, d.reorder_level || 5]
   );
   res.json(q.rows[0]);
+});
+
+
+router.post('/inventory/scan', authRequired, requireRole('SUPERADMIN', 'CLIENT_OWNER'), async (req, res) => {
+  try {
+    let shopId = req.body.shop_id || req.user.shop_id;
+      if (!shopId) {
+        const s = await pool.query('SELECT id FROM shops WHERE is_active=TRUE AND deleted_at IS NULL ORDER BY created_at ASC LIMIT 1');
+        shopId = s.rows[0] ? s.rows[0].id : null;
+      }
+    const result = await handleBarcodeScan(pool, {
+      shopId,
+      userId: req.user.id,
+      code: req.body.code || req.body.sku_barcode,
+      mode: req.body.mode,
+      qty: req.body.qty ?? 1,
+      refType: req.body.ref_type || 'SCAN',
+      refId: req.body.ref_id || null
+    });
+    if (!result.ok) return res.status(result.status).json({ error: result.error });
+    return res.status(200).json(result);
+  } catch (err) {
+    console.error('BARCODE_SCAN_ERR:', err);
+    return res.status(500).json({ error: 'Barcode scan failed' });
+  }
 });
 
 router.get('/orders', authRequired, async (req, res) => {
